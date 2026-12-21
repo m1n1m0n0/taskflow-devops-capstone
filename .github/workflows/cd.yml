@@ -40,6 +40,8 @@ jobs:
     name: Publish to GHCR
     needs: gates
     runs-on: ubuntu-latest
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     environment: production # required reviewer: the job waits here for approval
     permissions:
       contents: write # create the GitHub release
@@ -69,11 +71,13 @@ jobs:
         run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Push image
+        id: push
         run: |
           gunzip -c taskflow-image.tar.gz | docker load
           docker tag taskflow:ci "$IMAGE:$GITHUB_REF_NAME"
           docker push "$IMAGE:$GITHUB_REF_NAME"
           digest="$(docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" --format '{{.Manifest.Digest}}')"
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
           {
             echo "## Published $GITHUB_REF_NAME"
             echo "- Image: \`$IMAGE:$GITHUB_REF_NAME\`"
@@ -87,8 +91,8 @@ jobs:
             --title "TaskFlow $GITHUB_REF_NAME" --notes-file notes.md --generate-notes
 
   # GitHub's runners cannot reach a cluster on a laptop. This deploys the
-  # published image to a throwaway cluster to prove the release works;
-  # scripts/deploy.ps1 then rolls it out to the local cluster.
+  # published image to a throwaway cluster to prove the release works. Argo CD on
+  # the local cluster then picks it up from the "deploy" branch.
   deploy:
     name: Deploy published image to Kubernetes
     needs: publish
@@ -102,3 +106,43 @@ jobs:
 
       - name: Deploy, scale and roll back
         run: scripts/k8s-verify.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER}/taskflow:${GITHUB_REF_NAME}"
+
+  promote:
+    name: Hand over to Argo CD
+    needs: [publish, deploy]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push to the deploy branch
+    concurrency:
+      group: promote # one release at a time
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/taskflow
+      DIGEST: ${{ needs.publish.outputs.digest }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Commit the release to the deploy branch
+        run: |
+          [[ "$DIGEST" == sha256:* ]] || { echo "::error::No image digest"; exit 1; }
+          gh auth setup-git
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          out="$RUNNER_TEMP/deploy"
+          if git ls-remote --exit-code --heads "$url" deploy >/dev/null; then
+            git clone --quiet --branch deploy "$url" "$out"
+          else
+            git init --quiet --initial-branch deploy "$out"
+            git -C "$out" remote add origin "$url"
+          fi
+          scripts/render-deploy.sh "$IMAGE:$GITHUB_REF_NAME@$DIGEST" "$GITHUB_REF_NAME" "$out"
+          cd "$out"
+          git add --all
+          if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
+          git -c user.name='github-actions[bot]' \
+            -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit --quiet -m "Deploy $GITHUB_REF_NAME"
+          git push origin deploy
+          echo "Argo CD will now deploy $GITHUB_REF_NAME" >> "$GITHUB_STEP_SUMMARY"
