@@ -1,0 +1,38 @@
+# App and database on one machine. Set a password first, in your shell only:
+#   $env:POSTGRES_PASSWORD = [guid]::NewGuid().ToString('N')
+name: taskflow
+
+services:
+  app:
+    build: .
+    image: taskflow:compose
+    ports: ["127.0.0.1:5000:5000"]
+    environment:
+      PGHOST: db
+      PGDATABASE: taskflow
+      PGUSER: taskflow
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in your shell first}
+    depends_on:
+      db: { condition: service_healthy }
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  db:
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+    environment:
+      POSTGRES_DB: taskflow
+      POSTGRES_USER: taskflow
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in your shell first}
+    volumes: ["db-data:/var/lib/postgresql/data"]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp, /var/run/postgresql]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "taskflow", "-d", "taskflow"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  db-data:

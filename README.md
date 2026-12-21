@@ -33,15 +33,16 @@ Then open <http://localhost:5000> and <http://localhost:5000/health>.
 | --- | --- | --- |
 | GET | `/` | HTML page listing the tasks |
 | GET | `/health` | `{"status": "healthy", "application": "TaskFlow"}` |
+| GET | `/health/db` | Which store is in use; 503 if the database is down |
 | GET | `/tasks` | All tasks as JSON |
 | POST | `/tasks` | Create a task from `{"title": "..."}`; 400 if the title is missing, blank or not text |
 | GET | `/tasks/<id>` | One task; 404 if it does not exist |
 | PUT | `/tasks/<id>` | Update `title` and/or `status` (`Pending`, `In Progress`, `Completed`); 400 on bad input, 404 if missing |
 | DELETE | `/tasks/<id>` | Delete a task; 404 if it does not exist |
 
-Tasks are kept in memory, so they are lost whenever the process or pod
-restarts, and each Kubernetes replica has its own separate list. A database
-(SQLite or PostgreSQL) would fix both.
+Without any settings, tasks are kept in memory, as in the original brief: they
+are lost when the process restarts, and every replica has its own list. With a
+database configured, they are kept in [PostgreSQL](#postgresql) instead.
 
 ## Branches
 
@@ -107,7 +108,7 @@ What the [`Dockerfile`](Dockerfile) changes from the handout, and why:
 | Handout | Here | Why |
 | --- | --- | --- |
 | Runs as root | Fixed non-root user, UID 10001 | A break-in gets far fewer rights, and Kubernetes can enforce `runAsNonRoot` |
-| `flask run` | gunicorn, 1 worker and 4 threads | Flask's own server is for development only. One worker, because each worker would hold its own in-memory task list |
+| `flask run` | gunicorn, 1 worker and 4 threads | Flask's own server is for development only. One worker, because without a database each worker would hold its own task list |
 | Installs pytest | `requirements.txt` is runtime only; tests use `requirements-dev.txt` | Test tools do not belong in production |
 | pip stays in the image | Two-stage build, pip and setuptools removed | The app never installs packages, and they carried every fixable vulnerability below |
 | `python:3.11-slim` | Same tag, pinned by digest | A tag can change overnight; a digest cannot |
@@ -146,7 +147,7 @@ flowchart LR
 Turn on Kubernetes in Docker Desktop, then deploy a released version:
 
 ```powershell
-.\scripts\deploy.ps1 -Version v1.0.0
+.\scripts\deploy.ps1 -Version v1.1.0
 kubectl get pods,services,deployments -n taskflow
 curl.exe http://localhost:30080/health
 ```
@@ -158,7 +159,8 @@ The package on GHCR is public, so no `imagePullSecret` is needed.
 | [`namespace.yaml`](k8s/namespace.yaml) | Creates `taskflow` and enforces the `restricted` Pod Security Standard, so a pod that wants to run as root is refused |
 | [`deployment.yaml`](k8s/deployment.yaml) | Two replicas, readiness and liveness probes on `/health`, CPU and memory limits, read-only filesystem, no capabilities |
 | [`service.yaml`](k8s/service.yaml) | One stable address in front of the pods, open on `localhost:30080` |
-| [`networkpolicy.yaml`](k8s/networkpolicy.yaml) | Pods accept traffic on port 5000 only and cannot open connections, where the network plugin enforces it |
+| [`networkpolicy.yaml`](k8s/networkpolicy.yaml) | Only the app may reach the database, and the app may reach only the database and DNS, where the network plugin enforces it |
+| [`postgres.yaml`](k8s/postgres.yaml) | The database: ConfigMap, Service, StatefulSet and volume |
 
 - **Updates without downtime.** `maxUnavailable: 0` keeps every old pod until
   its replacement is ready.
@@ -188,6 +190,55 @@ deploys the published image to a temporary kind cluster to prove it works, and
 `deploy.ps1` then rolls the same image out locally. A self-hosted runner could
 do it in one step, but on a public repository a pull request could then run
 someone else's code on the laptop.
+
+## PostgreSQL
+
+The app uses PostgreSQL when `DATABASE_URL` or `PGHOST` is set. The code is in
+[`app/store.py`](app/store.py), and CI runs the whole test suite twice, once in
+memory and once against a real database.
+
+| | In memory | PostgreSQL |
+| --- | --- | --- |
+| Tasks after a restart | Lost | Kept |
+| Several replicas | Each has its own list | All share one list |
+| Needs setup | No | A database and a password |
+
+### With Docker Compose
+
+```powershell
+$env:POSTGRES_PASSWORD = [guid]::NewGuid().ToString('N')
+docker compose up -d --wait
+curl.exe http://localhost:5000/health/db
+docker compose restart
+docker compose down
+```
+
+The data stays in a named volume after `down`. PostgreSQL stores the password
+the first time it starts, so later runs with the same volume need the same
+password.
+
+### On Kubernetes
+
+[`k8s/postgres.yaml`](k8s/postgres.yaml) runs PostgreSQL as a StatefulSet with
+its own 1 GiB volume, so the data outlives the pod.
+
+- **Settings** (host, database, user) are in a ConfigMap.
+- **The password** is in a Secret. `deploy.ps1` creates it with a random value
+  the first time, so it is never typed, shown or committed.
+- **A database outage does not restart the app.** Both probes use `/health`,
+  which ignores the database. Task requests return 503 until it is back, and
+  `/health/db` reports the outage.
+
+The Kubernetes check in CI adds a task, deletes every app pod and the database
+pod, and confirms that the task is still there.
+
+**Docker Desktop does not enforce the network policy.** A test pod in another
+namespace could still reach the database port, so there the password is the
+only protection. The policy takes effect on clusters whose network plugin
+supports it, such as Calico or Cilium.
+
+This is one database pod with no backups or replication. A production system
+would need both, or a managed database.
 
 ## Terraform
 
@@ -264,6 +315,7 @@ to. They are accepted for now, not hidden:
 - [x] Phase 6/7 – GHCR publishing ([v1.0.0](https://github.com/m1n1m0n0/taskflow-devops-capstone/releases/tag/v1.0.0))
 - [x] Phase 8 – Kubernetes
 - [x] Phase 9 – Terraform
+- [x] Extension – PostgreSQL, Docker Compose, ConfigMap and Secret
 - [ ] Phase 10 – Monitoring
 
 ## Challenges and solutions

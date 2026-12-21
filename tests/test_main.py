@@ -1,5 +1,9 @@
+import os
+
 import pytest
+from app import main
 from app.main import app
+from app.store import MemoryStore, PostgresStore, StoreUnavailable
 
 
 @pytest.fixture
@@ -119,3 +123,53 @@ def test_update_rejects_malformed_body(client, body):
     task_id = new_task(client)
     response = client.put(f"/tasks/{task_id}", json=body)
     assert response.status_code == 400
+
+
+# --- storage: the same suite runs in memory and against PostgreSQL ---
+
+def test_expected_store_is_in_use(client):
+    expected = "postgresql" if os.environ.get("DATABASE_URL") else "memory"
+    response = client.get("/health/db")
+    assert response.status_code == 200
+    assert response.json["store"] == expected
+
+
+def test_ids_are_not_reused(client):
+    first = new_task(client)
+    client.delete(f"/tasks/{first}")
+    assert new_task(client) > first
+
+
+def test_memory_store_forgets_after_restart():
+    MemoryStore().create("Lost")
+    assert "Lost" not in [t["title"] for t in MemoryStore().list()]
+
+
+@pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="needs PostgreSQL")
+def test_postgres_keeps_tasks_after_restart(client):
+    task_id = new_task(client, "Survives a restart")
+    restarted = PostgresStore(os.environ["DATABASE_URL"])
+    try:
+        assert restarted.get(task_id)["title"] == "Survives a restart"
+        assert restarted.list() == main.store.list()
+    finally:
+        restarted.close()
+
+
+def test_titles_are_data_not_sql(client):
+    title = "x'); DROP TABLE tasks; --"
+    task_id = new_task(client, title)
+    assert client.get(f"/tasks/{task_id}").json["title"] == title
+
+
+def test_database_outage_returns_503_but_app_stays_alive(client, monkeypatch):
+    store = PostgresStore("postgresql://nobody@127.0.0.1:1/none", timeout=1)
+    monkeypatch.setattr(main, "store", store)
+    try:
+        with pytest.raises(StoreUnavailable):
+            store.ping()
+        assert client.get("/tasks").status_code == 503
+        assert client.get("/health/db").status_code == 503
+        assert client.get("/health").status_code == 200
+    finally:
+        store.close()
