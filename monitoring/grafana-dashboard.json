@@ -162,7 +162,7 @@
       },
       "targets": [
         {
-          "expr": "(sum(rate(taskflow_http_requests_total{route!~\"/health.*|/metrics\",status=~\"5..\"}[5m])) or vector(0)) / sum(rate(taskflow_http_requests_total{route!~\"/health.*|/metrics\"}[5m]))",
+          "expr": "((sum(rate(taskflow_http_requests_total{route!~\"/health.*|/metrics\",status=~\"5..\"}[5m])) or vector(0)) / sum(rate(taskflow_http_requests_total{route!~\"/health.*|/metrics\"}[5m]))) >= 0",
           "legendFormat": "",
           "refId": "A"
         }
@@ -183,7 +183,8 @@
                 "value": 0.05
               }
             ]
-          }
+          },
+          "noValue": "No traffic"
         },
         "overrides": []
       },
@@ -214,7 +215,7 @@
       },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(taskflow_http_request_duration_seconds_bucket{route!~\"/health.*|/metrics\"}[5m])))",
+          "expr": "(histogram_quantile(0.95, sum by (le) (rate(taskflow_http_request_duration_seconds_bucket{route!~\"/health.*|/metrics\"}[5m])))) >= 0",
           "legendFormat": "",
           "refId": "A"
         }
@@ -222,7 +223,8 @@
       "fieldConfig": {
         "defaults": {
           "unit": "s",
-          "min": 0
+          "min": 0,
+          "noValue": "No traffic"
         },
         "overrides": []
       },
