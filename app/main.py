@@ -1,3 +1,5 @@
+import os
+
 from flask import Flask, jsonify, render_template, request
 
 # templates/ sits at the repo root, not inside app/, so tell Flask where it is
@@ -7,6 +9,17 @@ tasks = [
     {"id": 1, "title": "Learn Docker", "status": "Pending"},
     {"id": 2, "title": "Learn GitHub Actions", "status": "Completed"}
 ]
+
+
+def json_body():
+    """Return the request's JSON object, or {} if it is missing or not an object."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def clean_title(value):
+    """Return the trimmed title, or "" if it is missing, blank or not a string."""
+    return value.strip() if isinstance(value, str) else ""
 
 
 @app.route("/")
@@ -29,13 +42,14 @@ def get_tasks():
 
 @app.route("/tasks", methods=["POST"])
 def create_task():
-    data = request.get_json(silent=True) or {}
-    if not data.get("title"):
+    data = json_body()
+    title = clean_title(data.get("title"))
+    if not title:
         return jsonify({"error": "Title is required"}), 400
 
     task = {
         "id": max([t["id"] for t in tasks], default=0) + 1,
-        "title": data["title"],
+        "title": title,
         "status": "Pending"
     }
     tasks.append(task)
@@ -63,11 +77,11 @@ def update_task(task_id):
     if task is None:
         return jsonify({"error": "Task not found"}), 404
 
-    data = request.get_json(silent=True) or {}
+    data = json_body()
     if "title" not in data and "status" not in data:
         return jsonify({"error": "Send a title, a status, or both"}), 400
-    if "title" in data and not str(data["title"]).strip():
-        return jsonify({"error": "Title cannot be empty"}), 400
+    if "title" in data and not clean_title(data["title"]):
+        return jsonify({"error": "Title must be non-empty text"}), 400
     if "status" in data and data["status"] not in VALID_STATUSES:
         return jsonify({
             "error": "Invalid status",
@@ -75,7 +89,7 @@ def update_task(task_id):
         }), 400
 
     if "title" in data:
-        task["title"] = str(data["title"]).strip()
+        task["title"] = clean_title(data["title"])
     if "status" in data:
         task["status"] = data["status"]
     return jsonify(task), 200
@@ -93,4 +107,7 @@ def delete_task(task_id):
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
+    # Semgrep finding avoid_app_run_with_bad_host: binding 0.0.0.0 exposes the
+    # dev server on every network interface. Default to localhost; a container
+    # (or anyone who needs it) must opt in explicitly with TASKFLOW_HOST=0.0.0.0.
+    app.run(host=os.environ.get("TASKFLOW_HOST", "127.0.0.1"), port=5000)
