@@ -1,0 +1,16 @@
+# Settings for the argo-cd Helm chart on Docker Desktop.
+# Installed by scripts/install-argocd.ps1.
+configs:
+  params:
+    server.insecure: true # plain HTTP: this is only opened on localhost
+  cm:
+    timeout.reconciliation: 60s # look for a new release every minute
+    timeout.reconciliation.jitter: 0s
+server:
+  service:
+    type: NodePort
+    nodePortHttp: 30880
+# Not used here: single sign-on, generated applications, notifications
+dex: { enabled: false }
+applicationSet: { replicas: 0 }
+notifications: { enabled: false }
