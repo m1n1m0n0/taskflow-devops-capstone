@@ -54,7 +54,7 @@ restarts, and each Kubernetes replica has its own separate list. A database
 ## Continuous integration
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and
-pull request to `main` and `develop`. Five jobs run in parallel, and any one of
+pull request to `main` and `develop`. Six jobs run in parallel, and any one of
 them failing fails the run:
 
 | Job | Tool | Fails when |
@@ -64,6 +64,7 @@ them failing fails the run:
 | Static analysis | Semgrep 1.188.0 (`p/python`, `p/flask`, `p/dockerfile`) | Any blocking finding |
 | Dependency audit | pip-audit 2.10.1 | Any known vulnerability in the runtime or test packages |
 | Container image | Docker, Trivy 0.77.0, Syft 1.58.0 | The smoke test fails, or a HIGH or CRITICAL vulnerability has a fix available |
+| Kubernetes | kind | The manifests are rejected, or deploying, scaling or rolling back fails on a throwaway cluster |
 
 - Gitleaks and Semgrep results are uploaded as SARIF, so findings appear in the
   repository's **Security → Code scanning** tab.
@@ -123,10 +124,11 @@ is pushed:
 ```mermaid
 flowchart LR
     T[Push tag v1.0.0] --> V[Tag is vX.Y.Z<br/>and on main]
-    V --> G[All five CI gates]
+    V --> G[All CI gates]
     G --> A{Approval:<br/>production}
     A -->|approved| P[Push image to GHCR]
     P --> R[GitHub release<br/>with SBOM]
+    R --> K[Deploy published image<br/>to a kind cluster]
     A -->|rejected| X[Nothing published]
 ```
 
@@ -137,6 +139,53 @@ flowchart LR
 - **No stored credentials.** Publishing uses the short-lived `GITHUB_TOKEN`,
   and only the publish job can write packages.
 - **The SBOM ships with the release**, next to the full Trivy report.
+
+## Kubernetes
+
+Turn on Kubernetes in Docker Desktop, then deploy a released version:
+
+```powershell
+.\scripts\deploy.ps1 -Version v1.0.0
+kubectl get pods,services,deployments -n taskflow
+curl.exe http://localhost:30080/health
+```
+
+The package on GHCR is public, so no `imagePullSecret` is needed.
+
+| Manifest | What it does |
+| --- | --- |
+| [`namespace.yaml`](k8s/namespace.yaml) | Creates `taskflow` and enforces the `restricted` Pod Security Standard, so a pod that wants to run as root is refused |
+| [`deployment.yaml`](k8s/deployment.yaml) | Two replicas, readiness and liveness probes on `/health`, CPU and memory limits, read-only filesystem, no capabilities |
+| [`service.yaml`](k8s/service.yaml) | One stable address in front of the pods, open on `localhost:30080` |
+
+- **Updates without downtime.** `maxUnavailable: 0` keeps every old pod until
+  its replacement is ready.
+- **Readiness and liveness are different.** A pod that fails readiness gets no
+  traffic but keeps running. A container that fails liveness is restarted.
+
+### Scaling and rolling back
+
+```powershell
+kubectl scale deployment/taskflow --replicas=3 -n taskflow
+kubectl rollout status deployment/taskflow -n taskflow
+kubectl rollout history deployment/taskflow -n taskflow
+kubectl rollout undo deployment/taskflow -n taskflow
+```
+
+`deploy.ps1` rolls back by itself when a new version does not become ready.
+
+[`scripts/k8s-verify.sh`](scripts/k8s-verify.sh) rehearses this on every pull
+request and every release. It deploys the image, scales to three, releases an
+image tag that does not exist, checks that the old pods still answer while the
+new one is in `ImagePullBackOff`, then rolls back.
+
+### Why releases are deployed in two steps
+
+GitHub's runners cannot reach a cluster on a laptop. The release workflow
+deploys the published image to a temporary kind cluster to prove it works, and
+`deploy.ps1` then rolls the same image out locally. A self-hosted runner could
+do it in one step, but on a public repository a pull request could then run
+someone else's code on the laptop.
 
 ## Security findings and remediation
 
@@ -176,8 +225,8 @@ to. They are accepted for now, not hidden:
 - [x] Phase 3 – GitHub Actions CI
 - [x] Phase 4 – Docker
 - [x] Phase 5 – Security checks (Checkov comes with Terraform)
-- [ ] Phase 6/7 – GHCR publishing
-- [ ] Phase 8 – Kubernetes
+- [x] Phase 6/7 – GHCR publishing ([v1.0.0](https://github.com/m1n1m0n0/taskflow-devops-capstone/releases/tag/v1.0.0))
+- [x] Phase 8 – Kubernetes
 - [ ] Phase 9 – Terraform
 - [ ] Phase 10 – Monitoring
 

@@ -67,11 +67,11 @@ jobs:
           gunzip -c taskflow-image.tar.gz | docker load
           docker tag taskflow:ci "$IMAGE:$GITHUB_REF_NAME"
           docker push "$IMAGE:$GITHUB_REF_NAME"
-          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$GITHUB_REF_NAME")"
+          digest="$(docker buildx imagetools inspect "$IMAGE:$GITHUB_REF_NAME" --format '{{.Manifest.Digest}}')"
           {
             echo "## Published $GITHUB_REF_NAME"
             echo "- Image: \`$IMAGE:$GITHUB_REF_NAME\`"
-            echo "- Digest: \`$digest\`"
+            echo "- Digest: \`$IMAGE@$digest\`"
           } | tee -a "$GITHUB_STEP_SUMMARY" > notes.md
 
       - name: Create GitHub release with SBOM
@@ -79,3 +79,20 @@ jobs:
           gh release create "$GITHUB_REF_NAME" reports/sbom.json reports/trivy-full.txt \
             --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "TaskFlow $GITHUB_REF_NAME" --notes-file notes.md --generate-notes
+
+  # GitHub's runners cannot reach a cluster on a laptop. This deploys the
+  # published image to a throwaway cluster to prove the release works;
+  # scripts/deploy.ps1 then rolls it out to the local cluster.
+  deploy:
+    name: Deploy published image to Kubernetes
+    needs: publish
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Create kind cluster
+        run: kind create cluster --wait 90s
+
+      - name: Deploy, scale and roll back
+        run: scripts/k8s-verify.sh "ghcr.io/${GITHUB_REPOSITORY_OWNER}/taskflow:${GITHUB_REF_NAME}"

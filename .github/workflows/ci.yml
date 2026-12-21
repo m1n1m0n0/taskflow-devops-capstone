@@ -233,3 +233,20 @@ jobs:
           path: taskflow-image.tar.gz
           retention-days: 7
           compression-level: 0
+
+  kubernetes:
+    name: Kubernetes (deploy, scale, roll back)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build image and load it into a throwaway kind cluster
+        run: |
+          kind version
+          docker build -q -t taskflow:ci .
+          kind create cluster --wait 90s
+          kind load docker-image taskflow:ci
+
+      - name: Deploy, scale and roll back
+        run: scripts/k8s-verify.sh taskflow:ci
