@@ -11,6 +11,17 @@ tasks = [
 ]
 
 
+def json_body():
+    """Return the request's JSON object, or {} if it is missing or not an object."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def clean_title(value):
+    """Return the trimmed title, or "" if it is missing, blank or not a string."""
+    return value.strip() if isinstance(value, str) else ""
+
+
 @app.route("/")
 def home():
     return render_template("index.html", tasks=tasks)
@@ -31,13 +42,14 @@ def get_tasks():
 
 @app.route("/tasks", methods=["POST"])
 def create_task():
-    data = request.get_json(silent=True) or {}
-    if not data.get("title"):
+    data = json_body()
+    title = clean_title(data.get("title"))
+    if not title:
         return jsonify({"error": "Title is required"}), 400
 
     task = {
         "id": max([t["id"] for t in tasks], default=0) + 1,
-        "title": data["title"],
+        "title": title,
         "status": "Pending"
     }
     tasks.append(task)
@@ -65,11 +77,11 @@ def update_task(task_id):
     if task is None:
         return jsonify({"error": "Task not found"}), 404
 
-    data = request.get_json(silent=True) or {}
+    data = json_body()
     if "title" not in data and "status" not in data:
         return jsonify({"error": "Send a title, a status, or both"}), 400
-    if "title" in data and not str(data["title"]).strip():
-        return jsonify({"error": "Title cannot be empty"}), 400
+    if "title" in data and not clean_title(data["title"]):
+        return jsonify({"error": "Title must be non-empty text"}), 400
     if "status" in data and data["status"] not in VALID_STATUSES:
         return jsonify({
             "error": "Invalid status",
@@ -77,7 +89,7 @@ def update_task(task_id):
         }), 400
 
     if "title" in data:
-        task["title"] = str(data["title"]).strip()
+        task["title"] = clean_title(data["title"])
     if "status" in data:
         task["status"] = data["status"]
     return jsonify(task), 200

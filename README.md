@@ -34,7 +34,7 @@ Then open <http://localhost:5000> and <http://localhost:5000/health>.
 | GET | `/` | HTML page listing the tasks |
 | GET | `/health` | `{"status": "healthy", "application": "TaskFlow"}` |
 | GET | `/tasks` | All tasks as JSON |
-| POST | `/tasks` | Create a task from `{"title": "..."}`; 400 if the title is missing |
+| POST | `/tasks` | Create a task from `{"title": "..."}`; 400 if the title is missing, blank or not text |
 | GET | `/tasks/<id>` | One task; 404 if it does not exist |
 | PUT | `/tasks/<id>` | Update `title` and/or `status` (`Pending`, `In Progress`, `Completed`); 400 on bad input, 404 if missing |
 | DELETE | `/tasks/<id>` | Delete a task; 404 if it does not exist |
@@ -48,7 +48,7 @@ restarts, and each Kubernetes replica has its own separate list. A database
 | Branch | Purpose |
 | --- | --- |
 | `main` | Production-ready code. Protected: changes arrive only through pull requests. |
-| `develop` | Integration branch. Feature branches merge here first. |
+| `develop` | Integration branch. Protected the same way. Feature branches merge here first. |
 | `feature/*` | One branch per change, merged into `develop` by pull request. |
 
 ## Continuous integration
@@ -74,6 +74,21 @@ them failing fails the run:
 - The workflow also has `workflow_call`, so the release workflow reuses exactly
   these gates before it builds and publishes an image.
 
+### Failing test demo
+
+[PR #4](https://github.com/m1n1m0n0/taskflow-devops-capstone/pull/4) broke a
+test on purpose, to show that CI stops bad code:
+
+1. **Break:** a first attempt at rejecting blank titles called `.strip()` on a
+   missing title. `test_create_task_without_title` failed with
+   `AttributeError: 'NoneType' object has no attribute 'strip'`
+   ([failed run](https://github.com/m1n1m0n0/taskflow-devops-capstone/actions/runs/50892465611)).
+2. **Block:** the four CI jobs are required checks on `main` and `develop`, so
+   GitHub refused the merge while "Unit tests" was red.
+3. **Fix:** the title is now checked before it is trimmed. Review also pointed
+   out that non-text titles and non-object JSON bodies crashed the same way, so
+   `POST` and `PUT` both return 400 for those, with tests.
+
 ## Security findings and remediation
 
 The first CI run on the handout's code
@@ -88,7 +103,7 @@ two gates. Both findings were real and were fixed rather than suppressed.
 | Gitleaks | No leaks in 3 commits | – | – |
 
 After the fixes: Semgrep 0 findings, pip-audit "No known vulnerabilities
-found", 14/14 tests pass.
+found", 14/14 tests passed.
 
 ## Progress
 
