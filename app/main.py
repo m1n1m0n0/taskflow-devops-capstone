@@ -32,12 +32,13 @@ def get_tasks():
 @app.route("/tasks", methods=["POST"])
 def create_task():
     data = request.get_json(silent=True) or {}
-    if not data.get("title"):
+    title = data.get("title").strip()
+    if not title:
         return jsonify({"error": "Title is required"}), 400
 
     task = {
         "id": max([t["id"] for t in tasks], default=0) + 1,
-        "title": data["title"],
+        "title": title,
         "status": "Pending"
     }
     tasks.append(task)

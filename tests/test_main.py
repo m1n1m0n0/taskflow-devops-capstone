@@ -95,3 +95,14 @@ def test_delete_existing_task(client):
     task_id = new_task(client)
     assert client.delete(f"/tasks/{task_id}").status_code == 200
     assert client.get(f"/tasks/{task_id}").status_code == 404
+
+
+def test_create_rejects_blank_title(client):
+    response = client.post("/tasks", json={"title": "   "})
+    assert response.status_code == 400
+
+
+def test_create_trims_title(client):
+    response = client.post("/tasks", json={"title": "  Trim me  "})
+    assert response.status_code == 201
+    assert response.json["title"] == "Trim me"
