@@ -54,7 +54,7 @@ restarts, and each Kubernetes replica has its own separate list. A database
 ## Continuous integration
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and
-pull request to `main` and `develop`. Six jobs run in parallel, and any one of
+pull request to `main` and `develop`. Seven jobs run in parallel, and any one of
 them failing fails the run:
 
 | Job | Tool | Fails when |
@@ -65,6 +65,7 @@ them failing fails the run:
 | Dependency audit | pip-audit 2.10.1 | Any known vulnerability in the runtime or test packages |
 | Container image | Docker, Trivy 0.77.0, Syft 1.58.0 | The smoke test fails, or a HIGH or CRITICAL vulnerability has a fix available |
 | Kubernetes | kind | The manifests are rejected, or deploying, scaling or rolling back fails on a throwaway cluster |
+| Infrastructure | Terraform 1.17.1, Checkov 3.4.15 | Terraform is unformatted or invalid, or a Checkov rule fails |
 
 - Gitleaks and Semgrep results are uploaded as SARIF, so findings appear in the
   repository's **Security → Code scanning** tab.
@@ -157,6 +158,7 @@ The package on GHCR is public, so no `imagePullSecret` is needed.
 | [`namespace.yaml`](k8s/namespace.yaml) | Creates `taskflow` and enforces the `restricted` Pod Security Standard, so a pod that wants to run as root is refused |
 | [`deployment.yaml`](k8s/deployment.yaml) | Two replicas, readiness and liveness probes on `/health`, CPU and memory limits, read-only filesystem, no capabilities |
 | [`service.yaml`](k8s/service.yaml) | One stable address in front of the pods, open on `localhost:30080` |
+| [`networkpolicy.yaml`](k8s/networkpolicy.yaml) | Pods accept traffic on port 5000 only and cannot open connections, where the network plugin enforces it |
 
 - **Updates without downtime.** `maxUnavailable: 0` keeps every old pod until
   its replacement is ready.
@@ -187,6 +189,38 @@ deploys the published image to a temporary kind cluster to prove it works, and
 do it in one step, but on a public repository a pull request could then run
 someone else's code on the laptop.
 
+## Terraform
+
+[`infrastructure/`](infrastructure) builds the image and runs it as a local
+Docker container on port 5001. It needs Docker running, but no cloud account.
+
+```powershell
+cd infrastructure
+terraform init
+terraform fmt
+terraform validate
+terraform plan
+terraform apply
+curl.exe http://localhost:5001/health
+terraform destroy
+```
+
+| Term | Meaning here |
+| --- | --- |
+| Provider | The plugin that talks to an API, here `kreuzwerker/docker` for the local Docker daemon |
+| Resource | Something Terraform manages: one image and one container |
+| `init` | Downloads the provider at the version recorded in `.terraform.lock.hcl` |
+| `fmt`, `validate` | Tidy the layout, then check that the configuration makes sense |
+| `plan` | Shows what would change, without changing it |
+| `apply` | Makes the change. It waits for the health check, so it fails if the app does not answer |
+| State | Terraform's record of what it created. It can hold sensitive values, so Git ignores it |
+| `destroy` | Removes only what is in the state. The Kubernetes pods are not affected |
+
+Checkov has no built-in rules for the Docker provider, so its Terraform scan
+checked nothing at first. [`infrastructure/policies`](infrastructure/policies)
+adds three: a read-only filesystem, no privileged mode, and a port that is open
+on this computer only.
+
 ## Security findings and remediation
 
 The first CI run on the handout's code
@@ -199,6 +233,8 @@ two gates. Both findings were real and were fixed rather than suppressed.
 | pip-audit | pytest 8.3.4: PYSEC-2026-1845 (fixed in 9.0.3) | Test-only dependency, never served. It still ships in the image while `requirements.txt` holds both, so it is upgraded. | `pytest==9.2.0` |
 | Semgrep | `avoid_app_run_with_bad_host`: `app.run(host="0.0.0.0")` | True positive. Running `python -m app.main` on a laptop exposed the dev server to the whole network. | Bind to `127.0.0.1` by default; containers opt in with `TASKFLOW_HOST=0.0.0.0` |
 | Trivy | Handout image: 13 vulnerabilities with a fix available, 2 of them HIGH (CVE-2026-24049 in wheel, CVE-2026-23949 in jaraco.context) | Both came with pip's tooling, which the running app never uses. | Remove pip, setuptools and wheel from the final image: 0 fixable findings left |
+| Checkov | CKV2_K8S_6: pods have no NetworkPolicy | True positive. Any pod in the cluster could reach any port, and a compromised pod could connect anywhere. | Added [`networkpolicy.yaml`](k8s/networkpolicy.yaml) |
+| Checkov | CKV_K8S_43 (use a digest) and CKV_K8S_15 (always pull) | Accepted. The tag shows which version runs, and the release workflow refuses to publish a version twice. Always pulling would stop kind and an offline laptop from using a loaded image. | Skipped with the reason written in [`deployment.yaml`](k8s/deployment.yaml) |
 | Gitleaks | No leaks in 3 commits | – | – |
 
 After the fixes: Semgrep 0 findings, pip-audit "No known vulnerabilities
@@ -224,10 +260,10 @@ to. They are accepted for now, not hidden:
 - [x] Phase 2 – Application and tests
 - [x] Phase 3 – GitHub Actions CI
 - [x] Phase 4 – Docker
-- [x] Phase 5 – Security checks (Checkov comes with Terraform)
+- [x] Phase 5 – Security checks
 - [x] Phase 6/7 – GHCR publishing ([v1.0.0](https://github.com/m1n1m0n0/taskflow-devops-capstone/releases/tag/v1.0.0))
 - [x] Phase 8 – Kubernetes
-- [ ] Phase 9 – Terraform
+- [x] Phase 9 – Terraform
 - [ ] Phase 10 – Monitoring
 
 ## Challenges and solutions
@@ -235,3 +271,5 @@ to. They are accepted for now, not hidden:
 | Problem | Cause | Fix |
 | --- | --- | --- |
 | `test_home` failed with `jinja2.exceptions.TemplateNotFound: index.html` when the handout code was run unchanged | Flask looks for `templates/` next to the module that creates the app, here `app/templates/`. The handout puts `templates/` at the repo root. | `Flask(__name__, template_folder="../templates")` in `app/main.py` |
+| gunicorn logged `Permission denied: '/home/taskflow'` at every start | It creates a control socket in the user's home folder, and the non-root user has none | `--no-control-socket` in the Dockerfile |
+| A second `terraform plan` always wanted to change `memory_swap` | Docker sets swap to twice the memory limit when it is not given, so the real container never matched the configuration | Set `memory_swap` explicitly |

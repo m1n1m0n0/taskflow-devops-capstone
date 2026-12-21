@@ -5,6 +5,10 @@ metadata:
   namespace: taskflow
   labels:
     app: taskflow
+  annotations:
+    # Accepted Checkov findings, each with its reason
+    checkov.io/skip1: CKV_K8S_43=Release tags are only pushed once by cd.yml and the tag shows which version runs
+    checkov.io/skip2: CKV_K8S_15=IfNotPresent lets kind and an offline laptop use an image that is already loaded
 spec:
   replicas: 2
   revisionHistoryLimit: 5

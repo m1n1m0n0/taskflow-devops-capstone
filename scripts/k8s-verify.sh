@@ -31,7 +31,7 @@ echo "== Deploy $image"
 kubectl --context "$context" apply -f k8s/namespace.yaml
 sed "s|image: ghcr.io/.*/taskflow:.*|image: $image|" k8s/deployment.yaml \
   | kubectl --context "$context" apply -f -
-kubectl --context "$context" apply -f k8s/service.yaml
+kubectl --context "$context" apply -f k8s/service.yaml -f k8s/networkpolicy.yaml
 k rollout status deployment/taskflow --timeout=120s
 health
 
