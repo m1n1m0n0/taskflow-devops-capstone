@@ -1,0 +1,6 @@
+# Send only what the image needs to the build
+*
+!app/
+!templates/
+!requirements.txt
+**/__pycache__/
