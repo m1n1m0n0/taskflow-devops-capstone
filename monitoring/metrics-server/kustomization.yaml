@@ -1,0 +1,14 @@
+# metrics-server feeds "kubectl top" and the autoscaler. Install it with:
+#   kubectl apply -k monitoring/metrics-server
+resources:
+  - https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.9.2/components.yaml
+patches:
+  # Docker Desktop's kubelet uses a self-signed certificate. Local use only:
+  # leave this patch out on a real cluster.
+  - target:
+      kind: Deployment
+      name: metrics-server
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --kubelet-insecure-tls

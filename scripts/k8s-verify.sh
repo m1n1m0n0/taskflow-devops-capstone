@@ -47,10 +47,11 @@ kubectl --context "$context" apply -f k8s/postgres.yaml
 k rollout status statefulset/postgres --timeout=120s
 sed "s|image: ghcr.io/.*/taskflow:.*|image: $image|" k8s/deployment.yaml \
   | kubectl --context "$context" apply -f -
-kubectl --context "$context" apply -f k8s/service.yaml -f k8s/networkpolicy.yaml
+kubectl --context "$context" apply -f k8s/service.yaml -f k8s/networkpolicy.yaml -f k8s/hpa.yaml
 k rollout status deployment/taskflow --timeout=120s
 health
 db_health
+forward curl -fsS http://127.0.0.1:18080/metrics | grep "^taskflow_store_up 1"
 
 echo "== Data survives new app pods and a database restart"
 marker="Persist-$RANDOM$RANDOM"

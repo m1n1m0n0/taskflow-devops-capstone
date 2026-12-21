@@ -1,0 +1,51 @@
+# What Prometheus collects from TaskFlow, and when it raises an alert.
+# These resource types come with the Helm chart, so install that first.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: taskflow
+  namespace: monitoring
+spec:
+  namespaceSelector:
+    matchNames: [taskflow]
+  selector:
+    matchLabels:
+      app: taskflow
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      scrapeTimeout: 10s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: taskflow
+  namespace: monitoring
+spec:
+  groups:
+    - name: taskflow
+      rules:
+        - alert: TaskFlowDown
+          expr: absent(up{namespace="taskflow", job="taskflow-service"} == 1)
+          for: 1m
+          labels: { severity: critical }
+          annotations:
+            summary: No TaskFlow pod is answering
+            description: Check "kubectl get pods -n taskflow" and the pod events.
+        - alert: TaskFlowDatabaseDown
+          expr: max(taskflow_store_up) == 0
+          for: 1m
+          labels: { severity: critical }
+          annotations:
+            summary: TaskFlow cannot reach PostgreSQL
+            description: Task requests return 503. Check the postgres-0 pod.
+        - alert: TaskFlowHighErrorRate
+          expr: |
+            sum(rate(taskflow_http_requests_total{status=~"5.."}[5m]))
+              / sum(rate(taskflow_http_requests_total[5m])) > 0.05
+          for: 5m
+          labels: { severity: warning }
+          annotations:
+            summary: More than 5% of requests are failing
+            description: Check the TaskFlow dashboard and the application logs.
