@@ -1,0 +1,10 @@
+metadata:
+  id: CKV2_TASKFLOW_1
+  name: Docker container filesystem is read-only
+  category: GENERAL_SECURITY
+definition:
+  cond_type: attribute
+  resource_types: [docker_container]
+  attribute: read_only
+  operator: equals
+  value: true

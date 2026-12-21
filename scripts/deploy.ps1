@@ -26,7 +26,7 @@ kubectl --context $Context -n taskflow get deployment taskflow --ignore-not-foun
 $manifest = (Get-Content "$k8s\deployment.yaml" -Raw) -replace 'image: ghcr\.io/\S+/taskflow:\S+', "image: $image"
 $manifest | kubectl --context $Context apply -f -
 if ($LASTEXITCODE -ne 0) { throw 'The Deployment was rejected; nothing was changed.' }
-Invoke-Kubectl apply -f "$k8s\service.yaml"
+Invoke-Kubectl apply -f "$k8s\service.yaml" -f "$k8s\networkpolicy.yaml"
 
 kubectl --context $Context -n taskflow rollout status deployment/taskflow --timeout="${TimeoutSeconds}s"
 if ($LASTEXITCODE -ne 0) {
