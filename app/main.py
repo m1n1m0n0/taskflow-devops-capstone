@@ -2,6 +2,7 @@ import os
 
 from flask import Flask, jsonify, render_template, request
 
+from app.metrics import init_metrics
 from app.store import StoreUnavailable, create_store
 
 # templates/ sits at the repo root, not inside app/, so tell Flask where it is
@@ -11,6 +12,8 @@ store = create_store()
 
 VALID_STATUSES = ("Pending", "In Progress", "Completed")
 NOT_FOUND = ({"error": "Task not found"}, 404)
+
+init_metrics(app, lambda: store, VALID_STATUSES)
 
 
 @app.errorhandler(StoreUnavailable)

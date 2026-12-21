@@ -173,3 +173,48 @@ def test_database_outage_returns_503_but_app_stays_alive(client, monkeypatch):
         assert client.get("/health").status_code == 200
     finally:
         store.close()
+
+
+# --- metrics ---
+
+def metric(client, name):
+    for line in client.get("/metrics").text.splitlines():
+        if line.startswith(name + " "):
+            return float(line.rsplit(" ", 1)[1])
+    return 0.0
+
+
+def test_metrics_count_requests_by_route(client):
+    name = 'taskflow_http_requests_total{method="GET",route="/tasks/<int:task_id>",status="404"}'
+    before = metric(client, name)
+    client.get("/tasks/9998")
+    client.get("/tasks/9999")
+    assert metric(client, name) == before + 2
+
+
+def test_unknown_paths_share_one_series(client):
+    client.get("/no-such-page-1")
+    client.get("/no-such-page-2")
+    text = client.get("/metrics").text
+    assert "no-such-page" not in text
+    assert 'route="unmatched"' in text
+
+
+def test_metrics_do_not_reveal_python_version(client):
+    assert "python_info" not in client.get("/metrics").text
+
+
+def test_metrics_report_tasks_and_store(client):
+    new_task(client)
+    assert metric(client, "taskflow_store_up") == 1
+    assert metric(client, 'taskflow_tasks{status="Pending"}') >= 1
+
+
+def test_metrics_still_answer_when_database_is_down(client, monkeypatch):
+    store = PostgresStore("postgresql://nobody@127.0.0.1:1/none", timeout=1)
+    monkeypatch.setattr(main, "store", store)
+    try:
+        assert client.get("/metrics").status_code == 200
+        assert metric(client, "taskflow_store_up") == 0
+    finally:
+        store.close()

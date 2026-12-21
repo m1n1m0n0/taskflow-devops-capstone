@@ -11,7 +11,8 @@ metadata:
     checkov.io/skip3: CKV_K8S_35=The PostgreSQL driver reads PGPASSWORD from the environment
     checkov.io/skip2: CKV_K8S_15=IfNotPresent lets kind and an offline laptop use an image that is already loaded
 spec:
-  replicas: 2
+  # No replicas here: hpa.yaml decides, from 2 to 6. A number in this file would
+  # undo the autoscaler on every deploy.
   revisionHistoryLimit: 5
   progressDeadlineSeconds: 120
   strategy:
@@ -36,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: taskflow
-          image: ghcr.io/m1n1m0n0/taskflow:v1.1.0
+          image: ghcr.io/m1n1m0n0/taskflow:v1.2.0
           ports:
             - name: http
               containerPort: 5000
