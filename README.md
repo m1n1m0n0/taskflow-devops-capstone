@@ -33,6 +33,8 @@ Then open <http://localhost:5000> and <http://localhost:5000/health>.
 | GET | `/health` | `{"status": "healthy", "application": "TaskFlow"}` |
 | GET | `/tasks` | All tasks as JSON |
 | POST | `/tasks` | Create a task from `{"title": "..."}`; 400 if the title is missing |
+| GET | `/tasks/<id>` | One task; 404 if it does not exist |
+| PUT | `/tasks/<id>` | Update `title` and/or `status` (`Pending`, `In Progress`, `Completed`); 400 on bad input, 404 if missing |
 | DELETE | `/tasks/<id>` | Delete a task; 404 if it does not exist |
 
 Tasks are kept in memory, so they are lost whenever the process or pod

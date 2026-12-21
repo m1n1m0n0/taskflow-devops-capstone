@@ -42,6 +42,45 @@ def create_task():
     return jsonify(task), 201
 
 
+VALID_STATUSES = ("Pending", "In Progress", "Completed")
+
+
+def find_task(task_id):
+    return next((t for t in tasks if t["id"] == task_id), None)
+
+
+@app.route("/tasks/<int:task_id>", methods=["GET"])
+def get_task(task_id):
+    task = find_task(task_id)
+    if task is None:
+        return jsonify({"error": "Task not found"}), 404
+    return jsonify(task)
+
+
+@app.route("/tasks/<int:task_id>", methods=["PUT"])
+def update_task(task_id):
+    task = find_task(task_id)
+    if task is None:
+        return jsonify({"error": "Task not found"}), 404
+
+    data = request.get_json(silent=True) or {}
+    if "title" not in data and "status" not in data:
+        return jsonify({"error": "Send a title, a status, or both"}), 400
+    if "title" in data and not str(data["title"]).strip():
+        return jsonify({"error": "Title cannot be empty"}), 400
+    if "status" in data and data["status"] not in VALID_STATUSES:
+        return jsonify({
+            "error": "Invalid status",
+            "allowed": list(VALID_STATUSES)
+        }), 400
+
+    if "title" in data:
+        task["title"] = str(data["title"]).strip()
+    if "status" in data:
+        task["status"] = data["status"]
+    return jsonify(task), 200
+
+
 @app.route("/tasks/<int:task_id>", methods=["DELETE"])
 def delete_task(task_id):
     global tasks
