@@ -38,3 +38,60 @@ def test_create_task_without_title(client):
 def test_delete_missing_task(client):
     response = client.delete("/tasks/9999")
     assert response.status_code == 404
+
+
+# --- feature/task-management: read and update a single task ---
+
+def new_task(client, title="Write the runbook"):
+    return client.post("/tasks", json={"title": title}).json["id"]
+
+
+def test_get_single_task(client):
+    task_id = new_task(client)
+    response = client.get(f"/tasks/{task_id}")
+    assert response.status_code == 200
+    assert response.json["title"] == "Write the runbook"
+
+
+def test_get_missing_task(client):
+    response = client.get("/tasks/9999")
+    assert response.status_code == 404
+
+
+def test_update_task_status(client):
+    task_id = new_task(client)
+    response = client.put(f"/tasks/{task_id}", json={"status": "In Progress"})
+    assert response.status_code == 200
+    assert response.json["status"] == "In Progress"
+    assert client.get(f"/tasks/{task_id}").json["status"] == "In Progress"
+
+
+def test_update_task_title(client):
+    task_id = new_task(client)
+    response = client.put(f"/tasks/{task_id}", json={"title": "  Renamed  "})
+    assert response.status_code == 200
+    assert response.json["title"] == "Renamed"
+
+
+def test_update_rejects_unknown_status(client):
+    task_id = new_task(client)
+    response = client.put(f"/tasks/{task_id}", json={"status": "Done-ish"})
+    assert response.status_code == 400
+    assert "Completed" in response.json["allowed"]
+
+
+def test_update_rejects_empty_body(client):
+    task_id = new_task(client)
+    response = client.put(f"/tasks/{task_id}", json={})
+    assert response.status_code == 400
+
+
+def test_update_missing_task(client):
+    response = client.put("/tasks/9999", json={"status": "Completed"})
+    assert response.status_code == 404
+
+
+def test_delete_existing_task(client):
+    task_id = new_task(client)
+    assert client.delete(f"/tasks/{task_id}").status_code == 200
+    assert client.get(f"/tasks/{task_id}").status_code == 404
