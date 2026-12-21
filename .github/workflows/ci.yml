@@ -24,6 +24,9 @@ env:
   GITLEAKS_VERSION: "8.30.1"
   PIP_AUDIT_VERSION: "2.10.1"
   SEMGREP_VERSION: "1.188.0"
+  # Scanner images pinned by digest: a tag can be moved, a digest cannot
+  TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  SYFT_IMAGE: ghcr.io/anchore/syft:v1.58.0@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
 
 jobs:
   test:
@@ -38,9 +41,10 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
           cache: pip
+          cache-dependency-path: requirements*.txt
 
       - name: Install dependencies
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-dev.txt
 
       - name: Run unit tests
         run: |
@@ -143,11 +147,11 @@ jobs:
 
       # Any known vulnerability in a pinned dependency fails the job.
       # The table also goes to the run's summary page.
-      - name: Audit requirements.txt
+      - name: Audit runtime and test dependencies
         run: |
           mkdir -p reports
           status=0
-          pip-audit -r requirements.txt --desc on -f markdown -o reports/pip-audit.md || status=$?
+          pip-audit -r requirements-dev.txt --desc on -f markdown -o reports/pip-audit.md || status=$?
           {
             echo "## pip-audit"
             if [ -s reports/pip-audit.md ]; then cat reports/pip-audit.md; else echo "No known vulnerabilities found."; fi
@@ -162,3 +166,70 @@ jobs:
           name: pip-audit-report
           path: reports/pip-audit.md
           if-no-files-found: ignore
+
+  image:
+    name: Container image (build, Trivy, SBOM)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The source label links the package on GHCR to this repository.
+      - name: Build image
+        run: |
+          docker build -t taskflow:ci \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --label "org.opencontainers.image.version=${GITHUB_REF_NAME}" .
+
+      - name: Smoke test
+        run: scripts/smoke-test.sh taskflow:ci
+
+      # Informational: everything HIGH or CRITICAL, including findings that
+      # have no fix yet. Kept as an artifact so accepted risks stay visible.
+      - name: Trivy full report
+        run: |
+          mkdir -p reports trivy-cache
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD/trivy-cache:/root/.cache" "$TRIVY_IMAGE" \
+            image --quiet --scanners vuln --severity HIGH,CRITICAL taskflow:ci \
+            > reports/trivy-full.txt
+          echo "HIGH/CRITICAL findings, fixable or not:"
+          grep -E '^Total:' reports/trivy-full.txt || echo "none"
+
+      # The gate: anything HIGH or CRITICAL that has a fix available fails.
+      - name: Trivy gate (fixable HIGH and CRITICAL)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$PWD/trivy-cache:/root/.cache" "$TRIVY_IMAGE" \
+            image --quiet --scanners vuln --severity HIGH,CRITICAL \
+            --ignore-unfixed --exit-code 1 taskflow:ci
+
+      - name: Generate SBOM (Syft)
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            "$SYFT_IMAGE" docker:taskflow:ci -q -o cyclonedx-json > reports/sbom.json
+          echo "SBOM lists $(jq '.components | length' reports/sbom.json) components"
+
+      - name: Upload scan report and SBOM
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-reports
+          path: reports/
+          if-no-files-found: ignore
+
+      # Releases only: hand the exact image that was scanned to cd.yml, so
+      # nothing is rebuilt between the scan and the publish.
+      - name: Save image for release
+        if: github.ref_type == 'tag'
+        run: docker save taskflow:ci | gzip > taskflow-image.tar.gz
+
+      - name: Upload image for release
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: taskflow-image
+          path: taskflow-image.tar.gz
+          retention-days: 7
+          compression-level: 0
