@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html>
+<head><title>TaskFlow</title></head>
+<body>
+    <h1>TaskFlow Management System</h1>
+    <h2>My Tasks</h2>
+    <ul>
+    {% for task in tasks %}
+        <li>{{ task.title }} - {{ task.status }}</li>
+    {% endfor %}
+    </ul>
+    <p>Application is running successfully!</p>
+</body>
+</html>

@@ -1,0 +1,57 @@
+from flask import Flask, jsonify, render_template, request
+
+# templates/ sits at the repo root, not inside app/, so tell Flask where it is
+app = Flask(__name__, template_folder="../templates")
+
+tasks = [
+    {"id": 1, "title": "Learn Docker", "status": "Pending"},
+    {"id": 2, "title": "Learn GitHub Actions", "status": "Completed"}
+]
+
+
+@app.route("/")
+def home():
+    return render_template("index.html", tasks=tasks)
+
+
+@app.route("/health")
+def health():
+    return jsonify({
+        "status": "healthy",
+        "application": "TaskFlow"
+    }), 200
+
+
+@app.route("/tasks", methods=["GET"])
+def get_tasks():
+    return jsonify(tasks)
+
+
+@app.route("/tasks", methods=["POST"])
+def create_task():
+    data = request.get_json(silent=True) or {}
+    if not data.get("title"):
+        return jsonify({"error": "Title is required"}), 400
+
+    task = {
+        "id": max([t["id"] for t in tasks], default=0) + 1,
+        "title": data["title"],
+        "status": "Pending"
+    }
+    tasks.append(task)
+    return jsonify(task), 201
+
+
+@app.route("/tasks/<int:task_id>", methods=["DELETE"])
+def delete_task(task_id):
+    global tasks
+    existing = [t for t in tasks if t["id"] == task_id]
+    if not existing:
+        return jsonify({"error": "Task not found"}), 404
+
+    tasks = [t for t in tasks if t["id"] != task_id]
+    return jsonify({"message": "Task deleted"}), 200
+
+
+if __name__ == "__main__":
+    app.run(host="0.0.0.0", port=5000)

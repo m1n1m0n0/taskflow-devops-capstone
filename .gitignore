@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.pytest_cache/
+
+# Terraform: state can hold sensitive values, and providers are re-downloaded by init
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+
+# Scan output is uploaded as CI artifacts, not committed
+reports/
+
+# Local secrets
+.env
+*.pem
