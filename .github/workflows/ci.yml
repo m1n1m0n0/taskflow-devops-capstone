@@ -34,6 +34,15 @@ jobs:
   test:
     name: Unit tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust # throwaway test database, no password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 3s
+          --health-timeout 3s --health-retries 20
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,17 +57,22 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
-      - name: Run unit tests
+      - name: Run unit tests (tasks in memory)
         run: |
           mkdir -p reports
-          python -m pytest -v --junitxml=reports/junit.xml
+          python -m pytest -v --junitxml=reports/junit-memory.xml
+
+      - name: Run unit tests (tasks in PostgreSQL)
+        env:
+          DATABASE_URL: postgresql://postgres@localhost:5432/postgres
+        run: python -m pytest -v --junitxml=reports/junit-postgresql.xml
 
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-report
-          path: reports/junit.xml
+          path: reports/junit-*.xml
           if-no-files-found: ignore
 
   gitleaks:

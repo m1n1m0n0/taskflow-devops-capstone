@@ -2,13 +2,21 @@ import os
 
 from flask import Flask, jsonify, render_template, request
 
+from app.store import StoreUnavailable, create_store
+
 # templates/ sits at the repo root, not inside app/, so tell Flask where it is
 app = Flask(__name__, template_folder="../templates")
 
-tasks = [
-    {"id": 1, "title": "Learn Docker", "status": "Pending"},
-    {"id": 2, "title": "Learn GitHub Actions", "status": "Completed"}
-]
+store = create_store()
+
+VALID_STATUSES = ("Pending", "In Progress", "Completed")
+NOT_FOUND = ({"error": "Task not found"}, 404)
+
+
+@app.errorhandler(StoreUnavailable)
+def store_unavailable(error):
+    app.logger.error("Task store unavailable: %s", error.__cause__ or error)
+    return jsonify({"error": str(error)}), 503
 
 
 def json_body():
@@ -24,7 +32,7 @@ def clean_title(value):
 
 @app.route("/")
 def home():
-    return render_template("index.html", tasks=tasks)
+    return render_template("index.html", tasks=store.list())
 
 
 @app.route("/health")
@@ -35,9 +43,17 @@ def health():
     }), 200
 
 
+# Separate from /health on purpose. If a liveness probe checked the database, a
+# database outage would make Kubernetes restart every healthy pod for nothing.
+@app.route("/health/db")
+def health_db():
+    store.ping()
+    return jsonify({"status": "healthy", "store": store.name}), 200
+
+
 @app.route("/tasks", methods=["GET"])
 def get_tasks():
-    return jsonify(tasks)
+    return jsonify(store.list())
 
 
 @app.route("/tasks", methods=["POST"])
@@ -47,35 +63,19 @@ def create_task():
     if not title:
         return jsonify({"error": "Title is required"}), 400
 
-    task = {
-        "id": max([t["id"] for t in tasks], default=0) + 1,
-        "title": title,
-        "status": "Pending"
-    }
-    tasks.append(task)
-    return jsonify(task), 201
-
-
-VALID_STATUSES = ("Pending", "In Progress", "Completed")
-
-
-def find_task(task_id):
-    return next((t for t in tasks if t["id"] == task_id), None)
+    return jsonify(store.create(title)), 201
 
 
 @app.route("/tasks/<int:task_id>", methods=["GET"])
 def get_task(task_id):
-    task = find_task(task_id)
-    if task is None:
-        return jsonify({"error": "Task not found"}), 404
-    return jsonify(task)
+    task = store.get(task_id)
+    return jsonify(task) if task else NOT_FOUND
 
 
 @app.route("/tasks/<int:task_id>", methods=["PUT"])
 def update_task(task_id):
-    task = find_task(task_id)
-    if task is None:
-        return jsonify({"error": "Task not found"}), 404
+    if store.get(task_id) is None:
+        return NOT_FOUND
 
     data = json_body()
     if "title" not in data and "status" not in data:
@@ -88,21 +88,15 @@ def update_task(task_id):
             "allowed": list(VALID_STATUSES)
         }), 400
 
-    if "title" in data:
-        task["title"] = clean_title(data["title"])
-    if "status" in data:
-        task["status"] = data["status"]
-    return jsonify(task), 200
+    task = store.update(
+        task_id, title=clean_title(data.get("title")) or None, status=data.get("status"))
+    return jsonify(task) if task else NOT_FOUND
 
 
 @app.route("/tasks/<int:task_id>", methods=["DELETE"])
 def delete_task(task_id):
-    global tasks
-    existing = [t for t in tasks if t["id"] == task_id]
-    if not existing:
-        return jsonify({"error": "Task not found"}), 404
-
-    tasks = [t for t in tasks if t["id"] != task_id]
+    if not store.delete(task_id):
+        return NOT_FOUND
     return jsonify({"message": "Task deleted"}), 200
 
 

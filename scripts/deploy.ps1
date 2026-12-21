@@ -2,7 +2,7 @@
 .SYNOPSIS
   Deploy a released TaskFlow version to the local Kubernetes cluster.
 .EXAMPLE
-  .\scripts\deploy.ps1 -Version v1.0.0
+  .\scripts\deploy.ps1 -Version v1.1.0
 .NOTES
   If the new version does not become ready, the previous one is restored.
 #>
@@ -22,6 +22,23 @@ function Invoke-Kubectl {
 
 Invoke-Kubectl apply -f "$k8s\namespace.yaml"
 kubectl --context $Context -n taskflow get deployment taskflow --ignore-not-found -o name | Set-Variable existing
+
+# Create the database password once. "create", not "apply", because apply would
+# also store a copy of the password in an annotation.
+$secret = kubectl --context $Context -n taskflow get secret taskflow-db --ignore-not-found -o name
+if ($LASTEXITCODE -ne 0) { throw 'Could not read the taskflow namespace.' }
+if (-not $secret) {
+    $bytes = [byte[]]::new(24)
+    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+    @{
+        apiVersion = 'v1'; kind = 'Secret'; type = 'Opaque'
+        metadata   = @{ name = 'taskflow-db'; namespace = 'taskflow' }
+        stringData = @{ password = ([BitConverter]::ToString($bytes) -replace '-').ToLower() }
+    } | ConvertTo-Json | kubectl --context $Context create -f -
+    if ($LASTEXITCODE -ne 0) { throw 'Could not create the database password.' }
+}
+Invoke-Kubectl apply -f "$k8s\postgres.yaml"
+Invoke-Kubectl -n taskflow rollout status statefulset/postgres --timeout=120s
 
 $manifest = (Get-Content "$k8s\deployment.yaml" -Raw) -replace 'image: ghcr\.io/\S+/taskflow:\S+', "image: $image"
 $manifest | kubectl --context $Context apply -f -

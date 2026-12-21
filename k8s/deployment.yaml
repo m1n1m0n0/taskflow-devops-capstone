@@ -8,6 +8,7 @@ metadata:
   annotations:
     # Accepted Checkov findings, each with its reason
     checkov.io/skip1: CKV_K8S_43=Release tags are only pushed once by cd.yml and the tag shows which version runs
+    checkov.io/skip3: CKV_K8S_35=The PostgreSQL driver reads PGPASSWORD from the environment
     checkov.io/skip2: CKV_K8S_15=IfNotPresent lets kind and an offline laptop use an image that is already loaded
 spec:
   replicas: 2
@@ -35,10 +36,17 @@ spec:
           type: RuntimeDefault
       containers:
         - name: taskflow
-          image: ghcr.io/m1n1m0n0/taskflow:v1.0.0
+          image: ghcr.io/m1n1m0n0/taskflow:v1.1.0
           ports:
             - name: http
               containerPort: 5000
+          envFrom:
+            - configMapRef:
+                name: taskflow-db
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: { name: taskflow-db, key: password }
           # Not ready: the Service stops sending traffic, the pod keeps running
           readinessProbe:
             httpGet:
