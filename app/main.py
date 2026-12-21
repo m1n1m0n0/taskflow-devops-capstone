@@ -1,3 +1,5 @@
+import os
+
 from flask import Flask, jsonify, render_template, request
 
 # templates/ sits at the repo root, not inside app/, so tell Flask where it is
@@ -93,4 +95,7 @@ def delete_task(task_id):
 
 
 if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
+    # Semgrep finding avoid_app_run_with_bad_host: binding 0.0.0.0 exposes the
+    # dev server on every network interface. Default to localhost; a container
+    # (or anyone who needs it) must opt in explicitly with TASKFLOW_HOST=0.0.0.0.
+    app.run(host=os.environ.get("TASKFLOW_HOST", "127.0.0.1"), port=5000)
