@@ -4,7 +4,7 @@ import time
 from flask import Response, g, request
 from prometheus_client import (
     CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, Histogram,
-    PlatformCollector, ProcessCollector, generate_latest)
+    ProcessCollector, generate_latest)
 
 from app.store import StoreUnavailable
 
@@ -12,7 +12,6 @@ from app.store import StoreUnavailable
 def init_metrics(app, get_store, statuses):
     registry = CollectorRegistry()
     ProcessCollector(registry=registry)
-    PlatformCollector(registry=registry)
     request_count = Counter(
         "taskflow_http_requests_total", "HTTP requests answered",
         ["method", "route", "status"], registry=registry)

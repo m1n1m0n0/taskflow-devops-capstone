@@ -200,6 +200,10 @@ def test_unknown_paths_share_one_series(client):
     assert 'route="unmatched"' in text
 
 
+def test_metrics_do_not_reveal_python_version(client):
+    assert "python_info" not in client.get("/metrics").text
+
+
 def test_metrics_report_tasks_and_store(client):
     new_task(client)
     assert metric(client, "taskflow_store_up") == 1

@@ -272,6 +272,11 @@ There are three alerts: no pod is answering, the database is unreachable, and
 more than 5% of requests are failing. Alertmanager shows them but sends no
 messages, because no email or chat receiver is set up.
 
+`/metrics` is open to anyone who can reach the app, like the rest of the API,
+which has no login. It shows totals and route patterns, never task titles. On a
+public service I would serve it on a separate port that only Prometheus can
+reach.
+
 ### Autoscaling
 
 [`hpa.yaml`](k8s/hpa.yaml) keeps 2 to 6 pods and adds more when they average
