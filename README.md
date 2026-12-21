@@ -34,6 +34,7 @@ Then open <http://localhost:5000> and <http://localhost:5000/health>.
 | GET | `/` | HTML page listing the tasks |
 | GET | `/health` | `{"status": "healthy", "application": "TaskFlow"}` |
 | GET | `/health/db` | Which store is in use; 503 if the database is down |
+| GET | `/metrics` | Request counts, response times and task totals for Prometheus |
 | GET | `/tasks` | All tasks as JSON |
 | POST | `/tasks` | Create a task from `{"title": "..."}`; 400 if the title is missing, blank or not text |
 | GET | `/tasks/<id>` | One task; 404 if it does not exist |
@@ -147,7 +148,7 @@ flowchart LR
 Turn on Kubernetes in Docker Desktop, then deploy a released version:
 
 ```powershell
-.\scripts\deploy.ps1 -Version v1.1.0
+.\scripts\deploy.ps1 -Version v1.2.0
 kubectl get pods,services,deployments -n taskflow
 curl.exe http://localhost:30080/health
 ```
@@ -157,7 +158,8 @@ The package on GHCR is public, so no `imagePullSecret` is needed.
 | Manifest | What it does |
 | --- | --- |
 | [`namespace.yaml`](k8s/namespace.yaml) | Creates `taskflow` and enforces the `restricted` Pod Security Standard, so a pod that wants to run as root is refused |
-| [`deployment.yaml`](k8s/deployment.yaml) | Two replicas, readiness and liveness probes on `/health`, CPU and memory limits, read-only filesystem, no capabilities |
+| [`deployment.yaml`](k8s/deployment.yaml) | The app: readiness and liveness probes on `/health`, CPU and memory limits, read-only filesystem, no capabilities |
+| [`hpa.yaml`](k8s/hpa.yaml) | Autoscaler: 2 to 6 replicas, based on CPU |
 | [`service.yaml`](k8s/service.yaml) | One stable address in front of the pods, open on `localhost:30080` |
 | [`networkpolicy.yaml`](k8s/networkpolicy.yaml) | Only the app may reach the database, and the app may reach only the database and DNS, where the network plugin enforces it |
 | [`postgres.yaml`](k8s/postgres.yaml) | The database: ConfigMap, Service, StatefulSet and volume |
@@ -175,6 +177,9 @@ kubectl rollout status deployment/taskflow -n taskflow
 kubectl rollout history deployment/taskflow -n taskflow
 kubectl rollout undo deployment/taskflow -n taskflow
 ```
+
+With metrics-server installed, the [autoscaler](#autoscaling) sets the number
+back to what the load needs, so a manual change does not last.
 
 `deploy.ps1` rolls back by itself when a new version does not become ready.
 
@@ -239,6 +244,95 @@ supports it, such as Calico or Cilium.
 
 This is one database pod with no backups or replication. A production system
 would need both, or a managed database.
+
+## Argo CD
+
+GitHub cannot reach a cluster on a laptop, so the cluster fetches releases
+itself. Argo CD runs inside it and keeps it equal to the `deploy` branch.
+
+```mermaid
+flowchart LR
+  tag[Tag on main] --> gates[All CI gates] --> ok{Approval}
+  ok --> push[Publish image] --> kind[Test on a throwaway cluster]
+  kind --> branch[Commit to deploy branch]
+  argo[Argo CD in the cluster] -- checks every minute --> branch
+  argo --> app[TaskFlow]
+```
+
+```powershell
+.\scripts\install-argocd.ps1
+kubectl get application taskflow -n argocd
+```
+
+Argo CD is at <http://localhost:30880>, user `admin`. The script prints a
+command that copies the password to the clipboard.
+
+- **Only approved releases are deployed.** The last job of the
+  [release workflow](.github/workflows/cd.yml) writes the `deploy` branch, after
+  the approval and the Kubernetes test. The image is pinned by digest.
+- **Manual changes are undone.** Try
+  `kubectl delete service taskflow-service -n taskflow` and list the services
+  again.
+- **Going back is a `git revert`** of the last commit on `deploy`. The branch is
+  also a history of every deployment.
+- **A bad release does no harm.** Kubernetes keeps the old pods until the new
+  ones are ready, and Argo CD shows the release as Progressing, then Degraded.
+- **Argo CD has limits.** Its [project](argocd/taskflow.yaml) allows this
+  repository and the `taskflow` namespace only. It may never delete the
+  namespace, because that would delete the database.
+- **The database password stays out of Git.** The script creates it in the
+  cluster.
+
+Once Argo CD is running, `deploy.ps1` refuses to run, because Argo CD would undo
+its changes. Use it on clusters without Argo CD.
+
+## Monitoring
+
+Install [Helm](https://helm.sh), then run one script. It is safe to run again.
+
+```powershell
+winget install --id Helm.Helm --exact
+.\scripts\install-monitoring.ps1
+```
+
+It installs metrics-server, Prometheus, Alertmanager and Grafana, and creates a
+random Grafana password as a Secret. Grafana is at
+<http://localhost:30300/d/taskflow>, user `admin`. The script prints a command
+that copies the password to the clipboard.
+
+| What | Where |
+| --- | --- |
+| Is the app alive? | `/health`, used by both probes |
+| Is the database reachable? | `/health/db`, and `taskflow_store_up` in `/metrics` |
+| CPU and memory now | `kubectl top pods -n taskflow` |
+| Logs from every pod | `kubectl logs -n taskflow -l app=taskflow --prefix` |
+| Traffic, errors, response times, pods | [Grafana dashboard](monitoring/grafana-dashboard.json) |
+| Alerts | [`taskflow-monitor.yaml`](monitoring/taskflow-monitor.yaml) |
+
+There are three alerts: no pod is answering, the database is unreachable, and
+more than 5% of requests are failing. Alertmanager shows them but sends no
+messages, because no email or chat receiver is set up.
+
+`/metrics` is open to anyone who can reach the app, like the rest of the API,
+which has no login. It shows totals and route patterns, never task titles. On a
+public service I would serve it on a separate port that only Prometheus can
+reach.
+
+### Autoscaling
+
+[`hpa.yaml`](k8s/hpa.yaml) keeps 2 to 6 pods and adds more when they average
+over 70% of the CPU they request. To see it work:
+
+```powershell
+.\scripts\load-test.ps1 -Seconds 120
+```
+
+In testing, CPU use reached 240% of the request, the app went from 2 to 6 pods,
+and use settled at 68%. It answered about 386 requests per second with no
+server errors.
+
+With Docker Compose, `docker compose --profile monitoring up -d` starts
+Prometheus alone at <http://localhost:9090>.
 
 ## Terraform
 
@@ -316,7 +410,8 @@ to. They are accepted for now, not hidden:
 - [x] Phase 8 – Kubernetes
 - [x] Phase 9 – Terraform
 - [x] Extension – PostgreSQL, Docker Compose, ConfigMap and Secret
-- [ ] Phase 10 – Monitoring
+- [x] Phase 10 – Monitoring
+- [x] Extension – Argo CD
 
 ## Challenges and solutions
 
@@ -325,3 +420,6 @@ to. They are accepted for now, not hidden:
 | `test_home` failed with `jinja2.exceptions.TemplateNotFound: index.html` when the handout code was run unchanged | Flask looks for `templates/` next to the module that creates the app, here `app/templates/`. The handout puts `templates/` at the repo root. | `Flask(__name__, template_folder="../templates")` in `app/main.py` |
 | gunicorn logged `Permission denied: '/home/taskflow'` at every start | It creates a control socket in the user's home folder, and the non-root user has none | `--no-control-socket` in the Dockerfile |
 | A second `terraform plan` always wanted to change `memory_swap` | Docker sets swap to twice the memory limit when it is not given, so the real container never matched the configuration | Set `memory_swap` explicitly |
+| A deploy would reset the pod count chosen by the autoscaler | The Deployment had a fixed `replicas: 2` | Removed `replicas` from the Deployment, so the autoscaler sets it |
+| CPU and memory panels were empty on Docker Desktop | It reports usage per pod, not per container | The queries now use the pod totals |
+| Installing Argo CD failed with `exists and cannot be imported into the current release` | An earlier Argo CD had been removed, but its cluster-wide definitions were still there | Checked that nothing used them, then ran the Helm command once with `--take-ownership --force-conflicts` |

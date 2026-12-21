@@ -1,0 +1,32 @@
+# Settings for the kube-prometheus-stack Helm chart on Docker Desktop.
+# Installed by scripts/install-monitoring.ps1.
+grafana:
+  admin:
+    existingSecret: grafana-admin # random password, created by the script
+    userKey: admin-user
+    passwordKey: admin-password
+  service:
+    type: NodePort
+    nodePort: 30300
+  defaultDashboardsTimezone: browser
+
+prometheus:
+  prometheusSpec:
+    retention: 2d
+    # Also pick up the TaskFlow ServiceMonitor and alert rules
+    serviceMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+    resources:
+      requests: { cpu: 100m, memory: 512Mi }
+      limits: { memory: 1500Mi }
+
+# Docker Desktop does not expose these, so scraping them would only raise
+# alerts that are always on.
+kubeControllerManager: { enabled: false }
+kubeScheduler: { enabled: false }
+kubeEtcd: { enabled: false }
+kubeProxy: { enabled: false }
+
+prometheus-node-exporter:
+  hostRootFsMount:
+    enabled: false # not supported by Docker Desktop's virtual machine

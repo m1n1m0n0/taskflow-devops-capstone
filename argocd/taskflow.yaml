@@ -1,0 +1,37 @@
+# The project limits what Argo CD may do: one repository, one namespace.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: taskflow
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/m1n1m0n0/taskflow-devops-capstone.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: taskflow
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+---
+# Keeps the cluster equal to the "deploy" branch, which the release workflow
+# updates after a release is approved, published and tested.
+# There is no finalizer, so deleting this Application leaves TaskFlow running.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: taskflow
+  namespace: argocd
+spec:
+  project: taskflow
+  source:
+    repoURL: https://github.com/m1n1m0n0/taskflow-devops-capstone.git
+    targetRevision: deploy
+    path: k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: taskflow
+  syncPolicy:
+    automated:
+      prune: true # remove what was removed from Git
+      selfHeal: true # undo manual changes

@@ -20,30 +20,20 @@ function Invoke-Kubectl {
     if ($LASTEXITCODE -ne 0) { throw "kubectl $args failed" }
 }
 
-Invoke-Kubectl apply -f "$k8s\namespace.yaml"
+# Argo CD would undo a manual deployment within seconds, so do not start one.
+$argo = kubectl --context $Context get applications.argoproj.io taskflow -n argocd --ignore-not-found -o name 2>$null
+if ($argo) { throw 'Argo CD deploys TaskFlow on this cluster. Release a new version instead.' }
+
 kubectl --context $Context -n taskflow get deployment taskflow --ignore-not-found -o name | Set-Variable existing
 
-# Create the database password once. "create", not "apply", because apply would
-# also store a copy of the password in an annotation.
-$secret = kubectl --context $Context -n taskflow get secret taskflow-db --ignore-not-found -o name
-if ($LASTEXITCODE -ne 0) { throw 'Could not read the taskflow namespace.' }
-if (-not $secret) {
-    $bytes = [byte[]]::new(24)
-    [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
-    @{
-        apiVersion = 'v1'; kind = 'Secret'; type = 'Opaque'
-        metadata   = @{ name = 'taskflow-db'; namespace = 'taskflow' }
-        stringData = @{ password = ([BitConverter]::ToString($bytes) -replace '-').ToLower() }
-    } | ConvertTo-Json | kubectl --context $Context create -f -
-    if ($LASTEXITCODE -ne 0) { throw 'Could not create the database password.' }
-}
+& (Join-Path $PSScriptRoot 'new-db-password.ps1') -Context $Context
 Invoke-Kubectl apply -f "$k8s\postgres.yaml"
 Invoke-Kubectl -n taskflow rollout status statefulset/postgres --timeout=120s
 
 $manifest = (Get-Content "$k8s\deployment.yaml" -Raw) -replace 'image: ghcr\.io/\S+/taskflow:\S+', "image: $image"
 $manifest | kubectl --context $Context apply -f -
 if ($LASTEXITCODE -ne 0) { throw 'The Deployment was rejected; nothing was changed.' }
-Invoke-Kubectl apply -f "$k8s\service.yaml" -f "$k8s\networkpolicy.yaml"
+Invoke-Kubectl apply -f "$k8s\service.yaml" -f "$k8s\networkpolicy.yaml" -f "$k8s\hpa.yaml"
 
 kubectl --context $Context -n taskflow rollout status deployment/taskflow --timeout="${TimeoutSeconds}s"
 if ($LASTEXITCODE -ne 0) {
