@@ -1,0 +1,10 @@
+metadata:
+  id: CKV2_TASKFLOW_3
+  name: Docker container port is only open on this computer
+  category: NETWORKING
+definition:
+  cond_type: attribute
+  resource_types: [docker_container]
+  attribute: ports.ip
+  operator: equals
+  value: 127.0.0.1

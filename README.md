@@ -33,15 +33,16 @@ Then open <http://localhost:5000> and <http://localhost:5000/health>.
 | --- | --- | --- |
 | GET | `/` | HTML page listing the tasks |
 | GET | `/health` | `{"status": "healthy", "application": "TaskFlow"}` |
+| GET | `/health/db` | Which store is in use; 503 if the database is down |
 | GET | `/tasks` | All tasks as JSON |
 | POST | `/tasks` | Create a task from `{"title": "..."}`; 400 if the title is missing, blank or not text |
 | GET | `/tasks/<id>` | One task; 404 if it does not exist |
 | PUT | `/tasks/<id>` | Update `title` and/or `status` (`Pending`, `In Progress`, `Completed`); 400 on bad input, 404 if missing |
 | DELETE | `/tasks/<id>` | Delete a task; 404 if it does not exist |
 
-Tasks are kept in memory, so they are lost whenever the process or pod
-restarts, and each Kubernetes replica has its own separate list. A database
-(SQLite or PostgreSQL) would fix both.
+Without any settings, tasks are kept in memory, as in the original brief: they
+are lost when the process restarts, and every replica has its own list. With a
+database configured, they are kept in [PostgreSQL](#postgresql) instead.
 
 ## Branches
 
@@ -54,7 +55,7 @@ restarts, and each Kubernetes replica has its own separate list. A database
 ## Continuous integration
 
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push and
-pull request to `main` and `develop`. Five jobs run in parallel, and any one of
+pull request to `main` and `develop`. Seven jobs run in parallel, and any one of
 them failing fails the run:
 
 | Job | Tool | Fails when |
@@ -64,6 +65,8 @@ them failing fails the run:
 | Static analysis | Semgrep 1.188.0 (`p/python`, `p/flask`, `p/dockerfile`) | Any blocking finding |
 | Dependency audit | pip-audit 2.10.1 | Any known vulnerability in the runtime or test packages |
 | Container image | Docker, Trivy 0.77.0, Syft 1.58.0 | The smoke test fails, or a HIGH or CRITICAL vulnerability has a fix available |
+| Kubernetes | kind | The manifests are rejected, or deploying, scaling or rolling back fails on a throwaway cluster |
+| Infrastructure | Terraform 1.17.1, Checkov 3.4.15 | Terraform is unformatted or invalid, or a Checkov rule fails |
 
 - Gitleaks and Semgrep results are uploaded as SARIF, so findings appear in the
   repository's **Security → Code scanning** tab.
@@ -105,7 +108,7 @@ What the [`Dockerfile`](Dockerfile) changes from the handout, and why:
 | Handout | Here | Why |
 | --- | --- | --- |
 | Runs as root | Fixed non-root user, UID 10001 | A break-in gets far fewer rights, and Kubernetes can enforce `runAsNonRoot` |
-| `flask run` | gunicorn, 1 worker and 4 threads | Flask's own server is for development only. One worker, because each worker would hold its own in-memory task list |
+| `flask run` | gunicorn, 1 worker and 4 threads | Flask's own server is for development only. One worker, because without a database each worker would hold its own task list |
 | Installs pytest | `requirements.txt` is runtime only; tests use `requirements-dev.txt` | Test tools do not belong in production |
 | pip stays in the image | Two-stage build, pip and setuptools removed | The app never installs packages, and they carried every fixable vulnerability below |
 | `python:3.11-slim` | Same tag, pinned by digest | A tag can change overnight; a digest cannot |
@@ -123,10 +126,11 @@ is pushed:
 ```mermaid
 flowchart LR
     T[Push tag v1.0.0] --> V[Tag is vX.Y.Z<br/>and on main]
-    V --> G[All five CI gates]
+    V --> G[All CI gates]
     G --> A{Approval:<br/>production}
     A -->|approved| P[Push image to GHCR]
     P --> R[GitHub release<br/>with SBOM]
+    R --> K[Deploy published image<br/>to a kind cluster]
     A -->|rejected| X[Nothing published]
 ```
 
@@ -137,6 +141,136 @@ flowchart LR
 - **No stored credentials.** Publishing uses the short-lived `GITHUB_TOKEN`,
   and only the publish job can write packages.
 - **The SBOM ships with the release**, next to the full Trivy report.
+
+## Kubernetes
+
+Turn on Kubernetes in Docker Desktop, then deploy a released version:
+
+```powershell
+.\scripts\deploy.ps1 -Version v1.1.0
+kubectl get pods,services,deployments -n taskflow
+curl.exe http://localhost:30080/health
+```
+
+The package on GHCR is public, so no `imagePullSecret` is needed.
+
+| Manifest | What it does |
+| --- | --- |
+| [`namespace.yaml`](k8s/namespace.yaml) | Creates `taskflow` and enforces the `restricted` Pod Security Standard, so a pod that wants to run as root is refused |
+| [`deployment.yaml`](k8s/deployment.yaml) | Two replicas, readiness and liveness probes on `/health`, CPU and memory limits, read-only filesystem, no capabilities |
+| [`service.yaml`](k8s/service.yaml) | One stable address in front of the pods, open on `localhost:30080` |
+| [`networkpolicy.yaml`](k8s/networkpolicy.yaml) | Only the app may reach the database, and the app may reach only the database and DNS, where the network plugin enforces it |
+| [`postgres.yaml`](k8s/postgres.yaml) | The database: ConfigMap, Service, StatefulSet and volume |
+
+- **Updates without downtime.** `maxUnavailable: 0` keeps every old pod until
+  its replacement is ready.
+- **Readiness and liveness are different.** A pod that fails readiness gets no
+  traffic but keeps running. A container that fails liveness is restarted.
+
+### Scaling and rolling back
+
+```powershell
+kubectl scale deployment/taskflow --replicas=3 -n taskflow
+kubectl rollout status deployment/taskflow -n taskflow
+kubectl rollout history deployment/taskflow -n taskflow
+kubectl rollout undo deployment/taskflow -n taskflow
+```
+
+`deploy.ps1` rolls back by itself when a new version does not become ready.
+
+[`scripts/k8s-verify.sh`](scripts/k8s-verify.sh) rehearses this on every pull
+request and every release. It deploys the image, scales to three, releases an
+image tag that does not exist, checks that the old pods still answer while the
+new one is in `ImagePullBackOff`, then rolls back.
+
+### Why releases are deployed in two steps
+
+GitHub's runners cannot reach a cluster on a laptop. The release workflow
+deploys the published image to a temporary kind cluster to prove it works, and
+`deploy.ps1` then rolls the same image out locally. A self-hosted runner could
+do it in one step, but on a public repository a pull request could then run
+someone else's code on the laptop.
+
+## PostgreSQL
+
+The app uses PostgreSQL when `DATABASE_URL` or `PGHOST` is set. The code is in
+[`app/store.py`](app/store.py), and CI runs the whole test suite twice, once in
+memory and once against a real database.
+
+| | In memory | PostgreSQL |
+| --- | --- | --- |
+| Tasks after a restart | Lost | Kept |
+| Several replicas | Each has its own list | All share one list |
+| Needs setup | No | A database and a password |
+
+### With Docker Compose
+
+```powershell
+$env:POSTGRES_PASSWORD = [guid]::NewGuid().ToString('N')
+docker compose up -d --wait
+curl.exe http://localhost:5000/health/db
+docker compose restart
+docker compose down
+```
+
+The data stays in a named volume after `down`. PostgreSQL stores the password
+the first time it starts, so later runs with the same volume need the same
+password.
+
+### On Kubernetes
+
+[`k8s/postgres.yaml`](k8s/postgres.yaml) runs PostgreSQL as a StatefulSet with
+its own 1 GiB volume, so the data outlives the pod.
+
+- **Settings** (host, database, user) are in a ConfigMap.
+- **The password** is in a Secret. `deploy.ps1` creates it with a random value
+  the first time, so it is never typed, shown or committed.
+- **A database outage does not restart the app.** Both probes use `/health`,
+  which ignores the database. Task requests return 503 until it is back, and
+  `/health/db` reports the outage.
+
+The Kubernetes check in CI adds a task, deletes every app pod and the database
+pod, and confirms that the task is still there.
+
+**Docker Desktop does not enforce the network policy.** A test pod in another
+namespace could still reach the database port, so there the password is the
+only protection. The policy takes effect on clusters whose network plugin
+supports it, such as Calico or Cilium.
+
+This is one database pod with no backups or replication. A production system
+would need both, or a managed database.
+
+## Terraform
+
+[`infrastructure/`](infrastructure) builds the image and runs it as a local
+Docker container on port 5001. It needs Docker running, but no cloud account.
+
+```powershell
+cd infrastructure
+terraform init
+terraform fmt
+terraform validate
+terraform plan
+terraform apply
+curl.exe http://localhost:5001/health
+terraform destroy
+```
+
+| Term | Meaning here |
+| --- | --- |
+| Provider | The plugin that talks to an API, here `kreuzwerker/docker` for the local Docker daemon |
+| Resource | Something Terraform manages: one image and one container |
+| `init` | Downloads the provider at the version recorded in `.terraform.lock.hcl` |
+| `fmt`, `validate` | Tidy the layout, then check that the configuration makes sense |
+| `plan` | Shows what would change, without changing it |
+| `apply` | Makes the change. It waits for the health check, so it fails if the app does not answer |
+| State | Terraform's record of what it created. It can hold sensitive values, so Git ignores it |
+| `destroy` | Removes only what is in the state. The Kubernetes pods are not affected |
+
+Checkov has no built-in rules for the Docker provider, so its Terraform scan
+checked nothing at first. [`infrastructure/policies`](infrastructure/policies)
+adds three: a read-only filesystem, no privileged mode, and a port that is open
+on this computer only.
 
 ## Security findings and remediation
 
@@ -150,6 +284,8 @@ two gates. Both findings were real and were fixed rather than suppressed.
 | pip-audit | pytest 8.3.4: PYSEC-2026-1845 (fixed in 9.0.3) | Test-only dependency, never served. It still ships in the image while `requirements.txt` holds both, so it is upgraded. | `pytest==9.2.0` |
 | Semgrep | `avoid_app_run_with_bad_host`: `app.run(host="0.0.0.0")` | True positive. Running `python -m app.main` on a laptop exposed the dev server to the whole network. | Bind to `127.0.0.1` by default; containers opt in with `TASKFLOW_HOST=0.0.0.0` |
 | Trivy | Handout image: 13 vulnerabilities with a fix available, 2 of them HIGH (CVE-2026-24049 in wheel, CVE-2026-23949 in jaraco.context) | Both came with pip's tooling, which the running app never uses. | Remove pip, setuptools and wheel from the final image: 0 fixable findings left |
+| Checkov | CKV2_K8S_6: pods have no NetworkPolicy | True positive. Any pod in the cluster could reach any port, and a compromised pod could connect anywhere. | Added [`networkpolicy.yaml`](k8s/networkpolicy.yaml) |
+| Checkov | CKV_K8S_43 (use a digest) and CKV_K8S_15 (always pull) | Accepted. The tag shows which version runs, and the release workflow refuses to publish a version twice. Always pulling would stop kind and an offline laptop from using a loaded image. | Skipped with the reason written in [`deployment.yaml`](k8s/deployment.yaml) |
 | Gitleaks | No leaks in 3 commits | – | – |
 
 After the fixes: Semgrep 0 findings, pip-audit "No known vulnerabilities
@@ -175,10 +311,11 @@ to. They are accepted for now, not hidden:
 - [x] Phase 2 – Application and tests
 - [x] Phase 3 – GitHub Actions CI
 - [x] Phase 4 – Docker
-- [x] Phase 5 – Security checks (Checkov comes with Terraform)
-- [ ] Phase 6/7 – GHCR publishing
-- [ ] Phase 8 – Kubernetes
-- [ ] Phase 9 – Terraform
+- [x] Phase 5 – Security checks
+- [x] Phase 6/7 – GHCR publishing ([v1.0.0](https://github.com/m1n1m0n0/taskflow-devops-capstone/releases/tag/v1.0.0))
+- [x] Phase 8 – Kubernetes
+- [x] Phase 9 – Terraform
+- [x] Extension – PostgreSQL, Docker Compose, ConfigMap and Secret
 - [ ] Phase 10 – Monitoring
 
 ## Challenges and solutions
@@ -186,3 +323,5 @@ to. They are accepted for now, not hidden:
 | Problem | Cause | Fix |
 | --- | --- | --- |
 | `test_home` failed with `jinja2.exceptions.TemplateNotFound: index.html` when the handout code was run unchanged | Flask looks for `templates/` next to the module that creates the app, here `app/templates/`. The handout puts `templates/` at the repo root. | `Flask(__name__, template_folder="../templates")` in `app/main.py` |
+| gunicorn logged `Permission denied: '/home/taskflow'` at every start | It creates a control socket in the user's home folder, and the non-root user has none | `--no-control-socket` in the Dockerfile |
+| A second `terraform plan` always wanted to change `memory_swap` | Docker sets swap to twice the memory limit when it is not given, so the real container never matched the configuration | Set `memory_swap` explicitly |

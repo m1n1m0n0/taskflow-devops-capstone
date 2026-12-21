@@ -1,0 +1,10 @@
+metadata:
+  id: CKV2_TASKFLOW_2
+  name: Docker container is not privileged
+  category: GENERAL_SECURITY
+definition:
+  cond_type: attribute
+  resource_types: [docker_container]
+  attribute: privileged
+  operator: not_equals
+  value: true

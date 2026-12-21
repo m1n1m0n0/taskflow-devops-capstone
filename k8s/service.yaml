@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: taskflow-service
+  namespace: taskflow
+  labels:
+    app: taskflow
+spec:
+  type: NodePort
+  selector:
+    app: taskflow
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      nodePort: 30080

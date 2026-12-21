@@ -28,7 +28,7 @@ EXPOSE 5000
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s \
     CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:5000/health', timeout=2)"]
 
-# One worker, because tasks live in memory: a second worker would have its own
+# One worker, because without a database a second worker would have its own
 # separate list. Threads handle concurrent requests.
 CMD ["gunicorn", "--bind=0.0.0.0:5000", "--workers=1", "--threads=4", \
      "--worker-tmp-dir=/dev/shm", "--no-control-socket", \

@@ -26,12 +26,23 @@ env:
   SEMGREP_VERSION: "1.188.0"
   # Scanner images pinned by digest: a tag can be moved, a digest cannot
   TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  CHECKOV_IMAGE: bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
+  TERRAFORM_IMAGE: hashicorp/terraform:1.17.1@sha256:a5d5a5a892c98f60fcbfa81eac2a40fc19e7b3fa7719bccae10ff6111d22524a
   SYFT_IMAGE: ghcr.io/anchore/syft:v1.58.0@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
 
 jobs:
   test:
     name: Unit tests
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust # throwaway test database, no password
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 3s
+          --health-timeout 3s --health-retries 20
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -46,17 +57,22 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
 
-      - name: Run unit tests
+      - name: Run unit tests (tasks in memory)
         run: |
           mkdir -p reports
-          python -m pytest -v --junitxml=reports/junit.xml
+          python -m pytest -v --junitxml=reports/junit-memory.xml
+
+      - name: Run unit tests (tasks in PostgreSQL)
+        env:
+          DATABASE_URL: postgresql://postgres@localhost:5432/postgres
+        run: python -m pytest -v --junitxml=reports/junit-postgresql.xml
 
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: junit-report
-          path: reports/junit.xml
+          path: reports/junit-*.xml
           if-no-files-found: ignore
 
   gitleaks:
@@ -233,3 +249,54 @@ jobs:
           path: taskflow-image.tar.gz
           retention-days: 7
           compression-level: 0
+
+  kubernetes:
+    name: Kubernetes (deploy, scale, roll back)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build image and load it into a throwaway kind cluster
+        run: |
+          kind version
+          docker build -q -t taskflow:ci .
+          kind create cluster --wait 90s
+          kind load docker-image taskflow:ci
+
+      - name: Deploy, scale and roll back
+        run: scripts/k8s-verify.sh taskflow:ci
+
+  infrastructure:
+    name: Infrastructure (Terraform, Checkov)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Terraform format and validate
+        run: |
+          tf() { docker run --rm -v "$PWD:/src" -w /src/infrastructure "$TERRAFORM_IMAGE" "$@"; }
+          tf fmt -check -diff
+          tf init -backend=false -input=false -lockfile=readonly
+          tf validate
+
+      # The Docker provider has no built-in Checkov rules, so the ones that
+      # matter here are in infrastructure/policies.
+      - name: Checkov scan
+        run: |
+          mkdir -p reports
+          docker run --rm -v "$PWD:/src:ro" "$CHECKOV_IMAGE" -d /src \
+            --framework terraform kubernetes dockerfile github_actions \
+            --external-checks-dir /src/infrastructure/policies --compact \
+            > reports/checkov.txt || status=$?
+          grep -E 'scan results|Passed checks|FAILED' reports/checkov.txt || cat reports/checkov.txt
+          exit "${status:-0}"
+
+      - name: Upload Checkov report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: checkov-report
+          path: reports/checkov.txt
+          if-no-files-found: ignore
