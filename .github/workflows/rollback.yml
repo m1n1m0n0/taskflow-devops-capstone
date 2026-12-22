@@ -1,0 +1,44 @@
+name: TaskFlow Rollback
+
+# Actions -> TaskFlow Rollback -> Run workflow. Puts an earlier release back on
+# the deploy branch; Argo CD then applies it. Nothing is rebuilt.
+on:
+  workflow_dispatch:
+    # checkov:skip=CKV_GHA_7:Nothing is built here, and the script accepts only versions that were deployed before
+    inputs:
+      version:
+        description: Version to go back to, for example v1.2.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote # never at the same time as a release
+
+jobs:
+  rollback:
+    name: Roll back
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production # required reviewer: the job waits here for approval
+    permissions:
+      contents: write # push to the deploy branch
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Put the earlier release on the deploy branch
+        run: |
+          gh auth setup-git
+          out="$RUNNER_TEMP/deploy"
+          git clone --quiet --branch deploy "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$out"
+          scripts/rollback-deploy.sh "$VERSION" "$out"
+          git -C "$out" push origin deploy
+          echo "Argo CD will now go back to $VERSION" >> "$GITHUB_STEP_SUMMARY"

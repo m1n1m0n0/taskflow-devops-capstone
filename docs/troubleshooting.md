@@ -24,8 +24,17 @@ kubectl get application taskflow -n argocd
 
 ## Rolling back
 
-**With Argo CD**, undo the last deployment in Git. This needs at least two
-releases on the `deploy` branch:
+**With Argo CD**, open
+[TaskFlow Rollback](https://github.com/m1n1m0n0/taskflow-devops-capstone/actions/workflows/rollback.yml),
+choose **Run workflow**, enter a version such as `v1.2.0` and approve it. Or from
+a terminal:
+
+```powershell
+gh workflow run rollback.yml -f version=v1.2.0
+```
+
+It accepts every version Argo CD has deployed, so `v1.2.0` or later. Without
+GitHub Actions, undo the last deployment by hand:
 
 ```powershell
 git fetch origin
@@ -60,7 +69,8 @@ itself when a new version does not become ready.
 | Dependency audit | A package has a known vulnerability | Upgrade to the version in the "Fix Versions" column |
 | Container image | A HIGH or CRITICAL finding has a fix, or the smoke test failed | Update the package or the base image digest |
 | Kubernetes | The app did not deploy, keep its data, scale or roll back | Read the "diagnostics" part of the log |
-| Infrastructure | Terraform or Checkov | `terraform fmt`, `terraform validate`, or read the Checkov rule |
+| Infrastructure | Terraform, Checkov or a project rule | `terraform fmt`, `terraform validate`, or read the rule named in the log |
+| Rollback: "was never deployed" or "already the deployed version" | The version does not exist on `deploy`, or is running now | Choose one from the list in the log |
 | "is already released" | Versions are never replaced | Use the next version number |
 | The release waits | It needs your approval | Actions → the run → Review deployments |
 
