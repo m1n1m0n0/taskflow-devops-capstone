@@ -47,7 +47,7 @@ jobs:
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
           deploy="$RUNNER_TEMP/deploy" envs="$RUNNER_TEMP/environments"
           git clone --quiet --branch deploy "$url" "$deploy"
-          if git ls-remote --exit-code --heads "$url" environments >/dev/null; then
+          if git ls-remote --exit-code "$url" refs/heads/environments >/dev/null; then
             git clone --quiet --branch environments "$url" "$envs"
           else
             git init --quiet --initial-branch environments "$envs"
