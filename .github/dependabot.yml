@@ -1,0 +1,38 @@
+# Weekly pull requests for outdated dependencies. They go through the same CI
+# gates and review as any other change.
+version: 2
+updates:
+  - package-ecosystem: pip
+    directory: /
+    target-branch: develop
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+    groups:
+      python: { patterns: ["*"] }
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: develop
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+    groups:
+      actions: { patterns: ["*"] }
+
+  - package-ecosystem: docker # Dockerfile and the Kubernetes manifests
+    directories: ["/", "/k8s"]
+    target-branch: develop
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
+    ignore:
+      - dependency-name: "*taskflow" # set by the release workflow
+      # New digests only. A new Python or PostgreSQL version needs planning.
+      - dependency-name: "python"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: terraform
+    directory: /infrastructure
+    target-branch: develop
+    schedule: { interval: weekly }
+    open-pull-requests-limit: 3
