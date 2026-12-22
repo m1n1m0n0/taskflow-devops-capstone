@@ -7,8 +7,27 @@ TaskFlow is a small Flask task-management API. The point of the project is the
 delivery pipeline around it: tests, security gates, container image, registry,
 Kubernetes, Terraform and monitoring.
 
-> This README grows phase by phase. Sections still to come are listed under
-> [Progress](#progress).
+| Read | For |
+| --- | --- |
+| [Architecture](docs/architecture.md) | Diagrams, decisions, and what production would still need |
+| [Troubleshooting](docs/troubleshooting.md) | What to check when something fails, and how to roll back |
+| [Failure demos](docs/failure-demos.md) | Eight failures on demand, how each is detected and fixed |
+| [Releases](https://github.com/m1n1m0n0/taskflow-devops-capstone/releases) | Published versions, each with its SBOM and scan report |
+
+## Set up everything
+
+You need Docker Desktop with Kubernetes turned on, Git, and
+[Helm](https://helm.sh). In PowerShell:
+
+```powershell
+git clone https://github.com/m1n1m0n0/taskflow-devops-capstone.git
+cd taskflow-devops-capstone
+.\scripts\install-argocd.ps1
+.\scripts\install-monitoring.ps1
+```
+
+Argo CD then deploys the latest release to <http://localhost:30080>. The
+sections below explain each part, and how to run the app without Kubernetes.
 
 ## Run it locally
 
@@ -76,6 +95,8 @@ them failing fails the run:
   tool version is pinned, so a run cannot change because something upstream moved.
 - Semgrep rulesets are named explicitly instead of `--config=auto`, which keeps
   results reproducible and sends no project metadata to the Semgrep registry.
+- [Dependabot](.github/dependabot.yml) proposes updates every week. Its pull
+  requests must pass the same checks.
 - The workflow also has `workflow_call`, so the release workflow reuses exactly
   these gates before it builds and publishes an image.
 
@@ -412,6 +433,7 @@ to. They are accepted for now, not hidden:
 - [x] Extension – PostgreSQL, Docker Compose, ConfigMap and Secret
 - [x] Phase 10 – Monitoring
 - [x] Extension – Argo CD
+- [x] Failure scenarios, documentation and Dependabot
 
 ## Challenges and solutions
 
