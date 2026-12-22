@@ -2,9 +2,27 @@ metadata:
   id: CKV2_TASKFLOW_3
   name: Docker container port is only open on this computer
   category: NETWORKING
+# Checkov cannot check "every port" in one line, so this covers one port or two;
+# a container with more fails and needs a longer rule.
 definition:
-  cond_type: attribute
-  resource_types: [docker_container]
-  attribute: ports.ip
-  operator: equals
-  value: 127.0.0.1
+  or:
+    - cond_type: attribute
+      resource_types: [docker_container]
+      attribute: ports.ip
+      operator: equals
+      value: 127.0.0.1
+    - and:
+        - cond_type: attribute
+          resource_types: [docker_container]
+          attribute: ports.0.ip
+          operator: equals
+          value: 127.0.0.1
+        - cond_type: attribute
+          resource_types: [docker_container]
+          attribute: ports.1.ip
+          operator: equals
+          value: 127.0.0.1
+        - cond_type: attribute
+          resource_types: [docker_container]
+          attribute: ports.2
+          operator: not_exists

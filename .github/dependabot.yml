@@ -32,7 +32,7 @@ updates:
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: terraform
-    directory: /infrastructure
+    directories: ["/infrastructure", "/clouds"]
     target-branch: develop
     schedule: { interval: weekly }
     open-pull-requests-limit: 3

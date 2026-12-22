@@ -1,0 +1,20 @@
+# Staging on the simulated AWS cluster: a cloud load balancer and gp3 storage.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../base]
+labels:
+  - pairs: { environment: staging }
+patches:
+  - patch: | # Terraform creates the namespace together with the cluster
+      { $patch: delete, apiVersion: v1, kind: Namespace, metadata: { name: taskflow } }
+  - target: { kind: Service, name: taskflow-service }
+    patch: |
+      - { op: replace, path: /spec/type, value: LoadBalancer }
+      - { op: remove, path: /spec/ports/0/nodePort }
+  - target: { kind: StatefulSet, name: postgres }
+    patch: |
+      - { op: add, path: /spec/volumeClaimTemplates/0/spec/storageClassName, value: gp3 }
+  - target: { kind: HorizontalPodAutoscaler, name: taskflow }
+    patch: |
+      - { op: replace, path: /spec/minReplicas, value: 2 }
+      - { op: replace, path: /spec/maxReplicas, value: 4 }

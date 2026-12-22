@@ -324,6 +324,51 @@ command that copies the password to the clipboard.
 Once Argo CD is running, `deploy.ps1` refuses to run, because Argo CD would undo
 its changes. Use it on clusters without Argo CD.
 
+## Four environments
+
+A release moves through four environments, one step at a time. AWS and Azure are
+**simulated**: Terraform starts one small Kubernetes cluster (k3s) per cloud in
+Docker. Nothing contacts a cloud provider and nothing is billed.
+
+| Environment | Cluster | Pods | Address |
+| --- | --- | --- | --- |
+| dev | Docker Desktop, namespace `taskflow` | 2–6 | <http://localhost:30080> |
+| qa | Docker Desktop, namespace `taskflow-qa` | 1–2 | <http://localhost:30081> |
+| staging | `aws-staging`, simulated AWS | 2–4 | <http://localhost:30082> |
+| prod | `azure-prod`, simulated Azure | 3–6 | <http://localhost:30083> |
+
+```mermaid
+flowchart LR
+  release[Approved release] --> dev --> qa --> staging[staging on simulated AWS]
+  staging --> ok{Approval} --> prod[prod on simulated Azure]
+```
+
+```powershell
+.\scripts\environments.ps1 up
+gh workflow run promote.yml -f version=v1.2.1 -f environment=qa
+.\scripts\environments.ps1 status
+```
+
+- **No step can be skipped.** The
+  [promotion workflow](.github/workflows/promote.yml) refuses a version that was
+  never in the environment before. Whether it worked well there is a person's
+  decision, because GitHub cannot see a cluster on a laptop.
+- **The same image everywhere.** Only the differences in
+  [`environments`](environments) change: address, storage and number of pods.
+- **One Argo CD runs all four.** It reads the `environments` branch and signs in
+  to each cloud cluster with an account limited to the `taskflow` namespace.
+- **Each environment has its own database and password.**
+- **Going back** is a promotion of an earlier version to the same environment.
+- **Network policies are enforced** in staging and prod, unlike on Docker Desktop:
+  a pod outside the `taskflow` namespace cannot reach the database.
+
+What the simulation shows is the process: separate clusters, load balancers,
+storage classes and promotion. It does not show cloud sign-in, managed databases,
+several machines or HTTPS. The [cluster definitions](clouds/main.tf) would be
+replaced by EKS and AKS; the rest would stay nearly the same.
+
+`environments.ps1 down` removes QA and both clusters with their data. Dev stays.
+
 ## Monitoring
 
 Install [Helm](https://helm.sh), then run one script. It is safe to run again.
@@ -452,6 +497,7 @@ to. They are accepted for now, not hidden:
 - [x] Extension – Argo CD
 - [x] Failure scenarios, documentation and Dependabot
 - [x] Extension – Rollback workflow and Conftest policies
+- [x] Extension – Dev, QA, staging and production, with simulated clouds
 
 ## Challenges and solutions
 

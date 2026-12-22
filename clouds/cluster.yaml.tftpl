@@ -1,0 +1,70 @@
+# What a cloud cluster has before any application arrives.
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: ${storage_class}
+provisioner: rancher.io/local-path # a folder on this computer, not a cloud disk
+volumeBindingMode: WaitForFirstConsumer
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: taskflow
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+# The account Argo CD signs in with. It has rights in the taskflow
+# namespace only.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: argocd-deployer
+  namespace: kube-system
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: argocd-deployer
+  namespace: kube-system
+  annotations:
+    kubernetes.io/service-account.name: argocd-deployer
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-deployer
+  namespace: taskflow
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: admin
+subjects:
+  - kind: ServiceAccount
+    name: argocd-deployer
+    namespace: kube-system
+---
+# Argo CD also has to read everything in the namespace, to compare it with Git
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: argocd-reader
+  namespace: taskflow
+rules:
+  - apiGroups: ["*"]
+    resources: ["*"]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: argocd-reader
+  namespace: taskflow
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: argocd-reader
+subjects:
+  - kind: ServiceAccount
+    name: argocd-deployer
+    namespace: kube-system
