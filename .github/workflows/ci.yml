@@ -278,7 +278,7 @@ jobs:
       - name: Terraform format and validate
         run: |
           tf() { docker run --rm -v "$PWD:/src" -w "/src/$folder" "$TERRAFORM_IMAGE" "$@"; }
-          for folder in infrastructure clouds; do
+          for folder in infrastructure clouds aws; do
             tf fmt -check -diff
             tf init -backend=false -input=false -lockfile=readonly
             tf validate

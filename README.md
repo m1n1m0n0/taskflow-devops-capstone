@@ -369,6 +369,25 @@ replaced by EKS and AKS; the rest would stay nearly the same.
 
 `environments.ps1 down` removes QA and both clusters with their data. Dev stays.
 
+### A real AWS environment
+
+[`aws`](aws/main.tf) creates a real EKS cluster for a short demo. Argo CD deploys
+the same `staging` folder to it, so it runs a release that already passed QA.
+
+```powershell
+aws login --region us-east-2 --profile taskflow
+.\scripts\aws-environment.ps1 up      # about 15 minutes
+.\scripts\aws-environment.ps1 status
+.\scripts\aws-environment.ps1 down    # deletes everything and checks for leftovers
+```
+
+- **It costs money while it exists**, roughly 0.20 USD per hour: the cluster, two
+  small machines, a load balancer and public addresses.
+- **Only this computer can open it**, because TaskFlow has no login. The network
+  and the cluster API accept one address.
+- **`down` works in order:** Argo CD first, then the load balancer and disk that
+  Kubernetes created, then everything Terraform created.
+
 ## Monitoring
 
 Install [Helm](https://helm.sh), then run one script. It is safe to run again.
