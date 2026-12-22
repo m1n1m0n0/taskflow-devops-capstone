@@ -1,7 +1,7 @@
 # Failure demos
 
-The brief lists eight failures. One script shows each of them, how it is
-detected and how it is fixed:
+The brief lists eight failures. One script shows each of them and one extra, how
+it is detected and how it is fixed:
 
 ```powershell
 .\scripts\failure-demo.ps1 wrong-tag
@@ -14,12 +14,13 @@ detected and how it is fixed:
 | Secret committed | `secret` | Gitleaks, even though a later commit deleted it | Revoke the secret, then remove it from the history |
 | Vulnerable dependency | `dependency` | pip-audit: Flask 3.1.0 | Upgrade to the fixed version |
 | Image vulnerability | `image` | Trivy: two HIGH findings in pip's tools | Remove what the app does not need |
+| Project rule broken (extra) | `policy` | Conftest: `must set runAsNonRoot` | Correct the manifest |
 | Invalid Kubernetes YAML | `invalid-yaml` | The API server: `cannot unmarshal string` | Correct the field; dry-run first |
 | Container crashes | `crash` | `CrashLoopBackOff`, then `kubectl logs --previous` | Roll back, fix the start command |
 | Wrong image tag | `wrong-tag` | `ImagePullBackOff`, then the pod's events | Roll back, correct the tag |
 | Health endpoint fails | `health` | `Running` but `0/1` ready, "statuscode: 404" | Correct the probe path |
 
-- The first five fix themselves in the same run: the tool runs again on the real
+- The first six fix themselves in the same run: the tool runs again on the real
   project and passes. The last three wait for `-Fix`, so there is time to
   investigate.
 - The last three run in the namespace `taskflow-demo`, so the real app and Argo

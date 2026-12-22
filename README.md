@@ -86,7 +86,7 @@ them failing fails the run:
 | Dependency audit | pip-audit 2.10.1 | Any known vulnerability in the runtime or test packages |
 | Container image | Docker, Trivy 0.77.0, Syft 1.58.0 | The smoke test fails, or a HIGH or CRITICAL vulnerability has a fix available |
 | Kubernetes | kind | The manifests are rejected, or deploying, scaling or rolling back fails on a throwaway cluster |
-| Infrastructure | Terraform 1.17.1, Checkov 3.4.15 | Terraform is unformatted or invalid, or a Checkov rule fails |
+| Infrastructure | Terraform 1.17.1, Checkov 3.4.15, Conftest 0.71.1 | Terraform is unformatted or invalid, or a Checkov or project rule fails |
 
 - Gitleaks and Semgrep results are uploaded as SARIF, so findings appear in the
   repository's **Security → Code scanning** tab.
@@ -99,6 +99,21 @@ them failing fails the run:
   requests must pass the same checks.
 - The workflow also has `workflow_call`, so the release workflow reuses exactly
   these gates before it builds and publishes an image.
+
+### Policy as code
+
+[`policy/kubernetes.rego`](policy/kubernetes.rego) holds this project's own
+rules for the Kubernetes files, written for Open Policy Agent and run by
+Conftest. Checkov covers general good practice; these cover decisions made here:
+
+- No container runs as root, and each has a memory limit and a readiness probe.
+- Images have a fixed version or digest, never `latest`.
+- Passwords come from a Secret, and no Secret is stored in Git.
+- The Deployment sets no `replicas`, because the autoscaler does.
+- Everything is in the `taskflow` namespace.
+
+The rules have [tests of their own](policy/kubernetes_test.rego), so a rule that
+stops working fails CI too.
 
 ### Failing test demo
 
@@ -294,8 +309,10 @@ command that copies the password to the clipboard.
 - **Manual changes are undone.** Try
   `kubectl delete service taskflow-service -n taskflow` and list the services
   again.
-- **Going back is a `git revert`** of the last commit on `deploy`. The branch is
-  also a history of every deployment.
+- **Going back takes one click and an approval.** Run
+  [TaskFlow Rollback](https://github.com/m1n1m0n0/taskflow-devops-capstone/actions/workflows/rollback.yml)
+  with a version such as `v1.2.0`. It puts that release back on `deploy`, without
+  rebuilding anything. The branch is also a history of every deployment.
 - **A bad release does no harm.** Kubernetes keeps the old pods until the new
   ones are ready, and Argo CD shows the release as Progressing, then Degraded.
 - **Argo CD has limits.** Its [project](argocd/taskflow.yaml) allows this
@@ -434,6 +451,7 @@ to. They are accepted for now, not hidden:
 - [x] Phase 10 – Monitoring
 - [x] Extension – Argo CD
 - [x] Failure scenarios, documentation and Dependabot
+- [x] Extension – Rollback workflow and Conftest policies
 
 ## Challenges and solutions
 
