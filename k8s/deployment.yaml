@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: taskflow
+  namespace: taskflow
+  labels:
+    app: taskflow
+  annotations:
+    # Accepted Checkov findings, each with its reason
+    checkov.io/skip1: CKV_K8S_43=Release tags are only pushed once by cd.yml and the tag shows which version runs
+    checkov.io/skip3: CKV_K8S_35=The PostgreSQL driver reads PGPASSWORD from the environment
+    checkov.io/skip2: CKV_K8S_15=IfNotPresent lets kind and an offline laptop use an image that is already loaded
+spec:
+  # No replicas here: hpa.yaml decides, from 2 to 6. A number in this file would
+  # undo the autoscaler on every deploy.
+  revisionHistoryLimit: 5
+  progressDeadlineSeconds: 120
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0 # never drop below the wanted number of ready pods
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: taskflow
+  template:
+    metadata:
+      labels:
+        app: taskflow
+    spec:
+      automountServiceAccountToken: false # the app never calls the Kubernetes API
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: taskflow
+          image: ghcr.io/m1n1m0n0/taskflow:v1.2.0@sha256:6d54e668cd7c7a7af97d3d58680b5a98551a4448e00ae24cec410f9fea31f524
+          ports:
+            - name: http
+              containerPort: 5000
+          envFrom:
+            - configMapRef:
+                name: taskflow-db
+          env:
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef: { name: taskflow-db, key: password }
+          # Not ready: the Service stops sending traffic, the pod keeps running
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          # Not alive: Kubernetes restarts the container
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          lifecycle:
+            preStop:
+              sleep:
+                seconds: 5 # let the Service drop this pod before it stops
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "256Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]

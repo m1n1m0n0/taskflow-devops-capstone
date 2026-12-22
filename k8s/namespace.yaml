@@ -1,0 +1,10 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: taskflow
+  annotations:
+    # Deleting the namespace would delete the database, so Argo CD never may
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+  labels:
+    # Kubernetes rejects any pod here that runs as root or asks for extra rights
+    pod-security.kubernetes.io/enforce: restricted
