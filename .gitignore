@@ -14,6 +14,7 @@ crash.log
 
 # Scan output is uploaded as CI artifacts, not committed
 reports/
+rendered/
 
 # Local secrets
 .env

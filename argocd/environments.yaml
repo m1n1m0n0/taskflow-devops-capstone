@@ -1,0 +1,74 @@
+# QA, staging and production. Each runs its own folder of the "environments"
+# branch, which the promotion workflow updates. Dev is in taskflow.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: taskflow-environments
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/m1n1m0n0/taskflow-devops-capstone.git
+  destinations:
+    - { name: in-cluster, server: https://kubernetes.default.svc, namespace: taskflow-qa }
+    - { name: aws-staging, server: https://host.docker.internal:6551, namespace: taskflow }
+    - { name: azure-prod, server: https://host.docker.internal:6552, namespace: taskflow }
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: taskflow-qa
+  namespace: argocd
+spec:
+  project: taskflow-environments
+  source:
+    repoURL: https://github.com/m1n1m0n0/taskflow-devops-capstone.git
+    targetRevision: environments
+    path: qa
+  destination:
+    name: in-cluster
+    namespace: taskflow-qa
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: taskflow-staging
+  namespace: argocd
+spec:
+  project: taskflow-environments
+  source:
+    repoURL: https://github.com/m1n1m0n0/taskflow-devops-capstone.git
+    targetRevision: environments
+    path: staging
+  destination:
+    name: aws-staging
+    namespace: taskflow
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: taskflow-prod
+  namespace: argocd
+spec:
+  project: taskflow-environments
+  source:
+    repoURL: https://github.com/m1n1m0n0/taskflow-devops-capstone.git
+    targetRevision: environments
+    path: prod
+  destination:
+    name: azure-prod
+    namespace: taskflow
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

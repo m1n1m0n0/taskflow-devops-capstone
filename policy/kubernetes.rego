@@ -63,6 +63,6 @@ deny contains msg if {
 
 deny contains msg if {
 	input.kind != "Namespace"
-	object.get(input.metadata, "namespace", "") != "taskflow"
-	msg := sprintf("%s: must be in the namespace taskflow", [name])
+	not object.get(input.metadata, "namespace", "") in {"taskflow", "taskflow-qa"}
+	msg := sprintf("%s: must be in the namespace taskflow or taskflow-qa", [name])
 }

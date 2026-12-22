@@ -1,0 +1,21 @@
+# Production on the simulated Azure cluster: a cloud load balancer, managed-csi
+# storage and the most pods.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../base]
+labels:
+  - pairs: { environment: prod }
+patches:
+  - patch: | # Terraform creates the namespace together with the cluster
+      { $patch: delete, apiVersion: v1, kind: Namespace, metadata: { name: taskflow } }
+  - target: { kind: Service, name: taskflow-service }
+    patch: |
+      - { op: replace, path: /spec/type, value: LoadBalancer }
+      - { op: remove, path: /spec/ports/0/nodePort }
+  - target: { kind: StatefulSet, name: postgres }
+    patch: |
+      - { op: add, path: /spec/volumeClaimTemplates/0/spec/storageClassName, value: managed-csi }
+  - target: { kind: HorizontalPodAutoscaler, name: taskflow }
+    patch: |
+      - { op: replace, path: /spec/minReplicas, value: 3 }
+      - { op: replace, path: /spec/maxReplicas, value: 6 }

@@ -32,6 +32,10 @@ Terraform with Checkov and Conftest.
 A rollback uses the same path: after an approval, the rollback workflow puts an
 earlier release back on the `deploy` branch, and Argo CD applies it.
 
+That is the dev environment. The promotion workflow then takes a release through
+QA, staging and production, which are described in the
+[README](../README.md#four-environments).
+
 ## Inside the cluster
 
 ```mermaid
