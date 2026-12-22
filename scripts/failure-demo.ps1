@@ -2,7 +2,8 @@
 .SYNOPSIS
   Break something on purpose, show how it is detected, then fix it.
 .DESCRIPTION
-  unit-test, secret, dependency, image    Run the CI tool on a broken copy, then on
+  unit-test, secret, dependency, image,
+  policy                                  Run the CI tool on a broken copy, then on
                                           the real project. Needs Docker.
   invalid-yaml, crash, wrong-tag, health  Break a copy of TaskFlow in the namespace
                                           taskflow-demo. The real app is not touched.
@@ -13,7 +14,7 @@
 #>
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('unit-test', 'secret', 'dependency', 'image', 'invalid-yaml', 'crash', 'wrong-tag', 'health')]
+    [ValidateSet('unit-test', 'secret', 'dependency', 'image', 'policy', 'invalid-yaml', 'crash', 'wrong-tag', 'health')]
     [string]$Scenario,
     [switch]$Fix,
     [switch]$Cleanup,
@@ -162,6 +163,20 @@ try {
             Write-Step 'Fix: the versions this project uses'
             docker run --rm -v "${repo}:/src:ro" $python sh -c "$audit /src/requirements-dev.txt"
             Show-Result $LASTEXITCODE 'requirements-dev.txt'
+        }
+        'policy' {
+            $conftest = 'openpolicyagent/conftest:v0.71.1'
+            New-Item -ItemType Directory "$work\k8s" | Out-Null
+            Copy-Item "$repo\policy" $work -Recurse
+            Write-Step 'Break: allow root and set a fixed number of pods'
+            $source = Get-Content "$repo\k8s\deployment.yaml" -Raw
+            $source -replace 'runAsNonRoot: true', 'runAsNonRoot: false' -replace '(?m)^spec:', "spec:`n  replicas: 2" |
+                Set-Content "$work\k8s\deployment.yaml"
+            docker run --rm -v "${work}:/project:ro" $conftest test k8s --policy policy
+            Show-Result $LASTEXITCODE 'deployment.yaml against the project rules'
+            Write-Step 'Fix: the real files'
+            docker run --rm -v "${repo}:/project:ro" $conftest test k8s --policy policy
+            Show-Result $LASTEXITCODE 'k8s/'
         }
         'image' {
             $base = (Select-String -Path "$repo\Dockerfile" -Pattern '^FROM (python:\S+)').Matches[0].Groups[1].Value

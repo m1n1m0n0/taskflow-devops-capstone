@@ -27,7 +27,10 @@ flowchart TB
 
 The seven checks are unit tests, Gitleaks, Semgrep, pip-audit, the container
 image (build, smoke test, Trivy, SBOM), a Kubernetes deployment test, and
-Terraform with Checkov.
+Terraform with Checkov and Conftest.
+
+A rollback uses the same path: after an approval, the rollback workflow puts an
+earlier release back on the `deploy` branch, and Argo CD applies it.
 
 ## Inside the cluster
 

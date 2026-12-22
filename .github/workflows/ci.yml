@@ -27,6 +27,7 @@ env:
   # Scanner images pinned by digest: a tag can be moved, a digest cannot
   TRIVY_IMAGE: ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
   CHECKOV_IMAGE: bridgecrew/checkov:3.4.15@sha256:acd111fb24e3d81856817aa2fbd113f39f0d40fcc895fb7670e5421731a053bc
+  CONFTEST_IMAGE: openpolicyagent/conftest:v0.71.1@sha256:0e77cdf7c1fcde035f3c579e4aaa6664ee2a8be5777eaa9af9f520cdd02280c0
   TERRAFORM_IMAGE: hashicorp/terraform:1.17.1@sha256:a5d5a5a892c98f60fcbfa81eac2a40fc19e7b3fa7719bccae10ff6111d22524a
   SYFT_IMAGE: ghcr.io/anchore/syft:v1.58.0@sha256:1be4f32a53fdf0e20751603b88a26853044648089a017cc5cad7f5778a9fda03
 
@@ -292,6 +293,13 @@ jobs:
             > reports/checkov.txt || status=$?
           grep -E 'scan results|Passed checks|FAILED' reports/checkov.txt || cat reports/checkov.txt
           exit "${status:-0}"
+
+      # The project's own rules, in policy/. "verify" first tests the rules.
+      - name: Conftest policies
+        run: |
+          conftest() { docker run --rm -v "$PWD:/project:ro" "$CONFTEST_IMAGE" "$@"; }
+          conftest verify --policy policy
+          conftest test k8s --policy policy
 
       - name: Upload Checkov report
         if: always()
