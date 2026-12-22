@@ -1,0 +1,15 @@
+# QA: the same cluster as dev, in a namespace of its own.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../base]
+namespace: taskflow-qa
+labels:
+  - pairs: { environment: qa }
+patches:
+  - target: { kind: Service, name: taskflow-service }
+    patch: |
+      - { op: replace, path: /spec/ports/0/nodePort, value: 30081 }
+  - target: { kind: HorizontalPodAutoscaler, name: taskflow }
+    patch: |
+      - { op: replace, path: /spec/minReplicas, value: 1 }
+      - { op: replace, path: /spec/maxReplicas, value: 2 }

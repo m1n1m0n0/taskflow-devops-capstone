@@ -1,0 +1,58 @@
+name: TaskFlow Promote
+
+# Actions -> TaskFlow Promote -> Run workflow. A release starts in dev and moves
+# one step at a time: qa, staging (simulated AWS), prod (simulated Azure).
+on:
+  workflow_dispatch:
+    # checkov:skip=CKV_GHA_7:Nothing is built here, and the script accepts only versions that were in the environment before
+    inputs:
+      version:
+        description: Version to promote, for example v1.2.1
+        required: true
+        type: string
+      environment:
+        description: Where it should go
+        required: true
+        type: choice
+        options: [qa, staging, prod]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote # never at the same time as a release or a rollback
+
+jobs:
+  promote:
+    name: Promote to ${{ inputs.environment }}
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # "production" has a required reviewer, so prod waits here for approval
+    environment: ${{ inputs.environment == 'prod' && 'production' || inputs.environment }}
+    permissions:
+      contents: write # push to the environments branch
+    env:
+      VERSION: ${{ inputs.version }}
+      TARGET: ${{ inputs.environment }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Commit the release to the environments branch
+        run: |
+          gh auth setup-git
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          deploy="$RUNNER_TEMP/deploy" envs="$RUNNER_TEMP/environments"
+          git clone --quiet --branch deploy "$url" "$deploy"
+          if git ls-remote --exit-code --heads "$url" environments >/dev/null; then
+            git clone --quiet --branch environments "$url" "$envs"
+          else
+            git init --quiet --initial-branch environments "$envs"
+            git -C "$envs" remote add origin "$url"
+          fi
+          scripts/promote.sh "$VERSION" "$TARGET" "$deploy" "$envs"
+          git -C "$envs" push origin environments
+          echo "Argo CD will now deploy $VERSION to $TARGET" >> "$GITHUB_STEP_SUMMARY"

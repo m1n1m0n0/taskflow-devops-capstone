@@ -277,10 +277,12 @@ jobs:
 
       - name: Terraform format and validate
         run: |
-          tf() { docker run --rm -v "$PWD:/src" -w /src/infrastructure "$TERRAFORM_IMAGE" "$@"; }
-          tf fmt -check -diff
-          tf init -backend=false -input=false -lockfile=readonly
-          tf validate
+          tf() { docker run --rm -v "$PWD:/src" -w "/src/$folder" "$TERRAFORM_IMAGE" "$@"; }
+          for folder in infrastructure clouds; do
+            tf fmt -check -diff
+            tf init -backend=false -input=false -lockfile=readonly
+            tf validate
+          done
 
       # The Docker provider has no built-in Checkov rules, so the ones that
       # matter here are in infrastructure/policies.
@@ -300,6 +302,11 @@ jobs:
           conftest() { docker run --rm -v "$PWD:/project:ro" "$CONFTEST_IMAGE" "$@"; }
           conftest verify --policy policy
           conftest test k8s --policy policy
+          mkdir -p rendered
+          for name in qa staging prod; do
+            scripts/render-environment.sh "$name" > "rendered/$name.yaml"
+          done
+          conftest test rendered --policy policy
 
       - name: Upload Checkov report
         if: always()
