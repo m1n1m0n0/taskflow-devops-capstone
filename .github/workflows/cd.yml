@@ -131,7 +131,7 @@ jobs:
           gh auth setup-git
           url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
           out="$RUNNER_TEMP/deploy"
-          if git ls-remote --exit-code --heads "$url" deploy >/dev/null; then
+          if git ls-remote --exit-code "$url" refs/heads/deploy >/dev/null; then
             git clone --quiet --branch deploy "$url" "$out"
           else
             git init --quiet --initial-branch deploy "$out"
