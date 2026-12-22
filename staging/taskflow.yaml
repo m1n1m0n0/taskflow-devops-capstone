@@ -1,0 +1,324 @@
+apiVersion: v1
+data:
+  PGDATABASE: taskflow
+  PGHOST: postgres
+  PGUSER: taskflow
+kind: ConfigMap
+metadata:
+  labels:
+    environment: staging
+  name: taskflow-db
+  namespace: taskflow
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    environment: staging
+  name: postgres
+  namespace: taskflow
+spec:
+  clusterIP: None
+  ports:
+  - name: postgres
+    port: 5432
+  selector:
+    app: postgres
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app: taskflow
+    environment: staging
+  name: taskflow-service
+  namespace: taskflow
+spec:
+  ports:
+  - name: http
+    port: 80
+    targetPort: http
+  selector:
+    app: taskflow
+  type: LoadBalancer
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    checkov.io/skip1: CKV_K8S_43=Release tags are only pushed once by cd.yml and the
+      tag shows which version runs
+    checkov.io/skip2: CKV_K8S_15=IfNotPresent lets kind and an offline laptop use
+      an image that is already loaded
+    checkov.io/skip3: CKV_K8S_35=The PostgreSQL driver reads PGPASSWORD from the environment
+  labels:
+    app: taskflow
+    environment: staging
+  name: taskflow
+  namespace: taskflow
+spec:
+  progressDeadlineSeconds: 120
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app: taskflow
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+    type: RollingUpdate
+  template:
+    metadata:
+      labels:
+        app: taskflow
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - env:
+        - name: PGPASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: password
+              name: taskflow-db
+        envFrom:
+        - configMapRef:
+            name: taskflow-db
+        image: ghcr.io/m1n1m0n0/taskflow:v1.2.1@sha256:a357b9d45c3ad0e168d979c7861781c88ec3c2cfe3b242a4e7534e4b0d0e983a
+        lifecycle:
+          preStop:
+            sleep:
+              seconds: 5
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 10
+          periodSeconds: 15
+        name: taskflow
+        ports:
+        - containerPort: 5000
+          name: http
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: http
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          limits:
+            cpu: 500m
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+      securityContext:
+        runAsGroup: 10001
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  annotations:
+    checkov.io/skip1: CKV_K8S_15=The image is pinned by digest, so pulling again cannot
+      change it
+    checkov.io/skip2: CKV_K8S_35=The official image reads its first password from
+      an environment variable
+    checkov.io/skip3: CKV_K8S_40=User 70 is the postgres account built into the official
+      image
+  labels:
+    app: postgres
+    environment: staging
+  name: postgres
+  namespace: taskflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  serviceName: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - env:
+        - name: POSTGRES_DB
+          valueFrom:
+            configMapKeyRef:
+              key: PGDATABASE
+              name: taskflow-db
+        - name: POSTGRES_USER
+          valueFrom:
+            configMapKeyRef:
+              key: PGUSER
+              name: taskflow-db
+        - name: POSTGRES_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              key: password
+              name: taskflow-db
+        - name: PGDATA
+          value: /var/lib/postgresql/data/pgdata
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        livenessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - taskflow
+            - -d
+            - taskflow
+          failureThreshold: 5
+          initialDelaySeconds: 30
+          periodSeconds: 15
+        name: postgres
+        ports:
+        - containerPort: 5432
+          name: postgres
+        readinessProbe:
+          exec:
+            command:
+            - pg_isready
+            - -U
+            - taskflow
+            - -d
+            - taskflow
+          periodSeconds: 5
+        resources:
+          limits:
+            cpu: 500m
+            memory: 256Mi
+          requests:
+            cpu: 100m
+            memory: 128Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /var/lib/postgresql/data
+          name: data
+        - mountPath: /var/run/postgresql
+          name: run
+        - mountPath: /tmp
+          name: tmp
+      securityContext:
+        fsGroup: 70
+        runAsGroup: 70
+        runAsNonRoot: true
+        runAsUser: 70
+        seccompProfile:
+          type: RuntimeDefault
+      volumes:
+      - emptyDir: {}
+        name: run
+      - emptyDir: {}
+        name: tmp
+  volumeClaimTemplates:
+  - metadata:
+      name: data
+    spec:
+      accessModes:
+      - ReadWriteOnce
+      resources:
+        requests:
+          storage: 1Gi
+      storageClassName: gp3
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  labels:
+    environment: staging
+  name: taskflow
+  namespace: taskflow
+spec:
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 60
+  maxReplicas: 4
+  metrics:
+  - resource:
+      name: cpu
+      target:
+        averageUtilization: 70
+        type: Utilization
+    type: Resource
+  minReplicas: 2
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: taskflow
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    environment: staging
+  name: postgres
+  namespace: taskflow
+spec:
+  egress: []
+  ingress:
+  - from:
+    - podSelector:
+        matchLabels:
+          app: taskflow
+    ports:
+    - port: 5432
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app: postgres
+  policyTypes:
+  - Ingress
+  - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  labels:
+    environment: staging
+  name: taskflow
+  namespace: taskflow
+spec:
+  egress:
+  - ports:
+    - port: 5432
+      protocol: TCP
+    to:
+    - podSelector:
+        matchLabels:
+          app: postgres
+  - ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+  ingress:
+  - ports:
+    - port: 5000
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app: taskflow
+  policyTypes:
+  - Ingress
+  - Egress
