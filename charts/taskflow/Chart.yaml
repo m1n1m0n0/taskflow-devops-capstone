@@ -1,0 +1,6 @@
+apiVersion: v2
+name: taskflow
+description: TaskFlow with PostgreSQL, autoscaling and network policies
+type: application
+version: 0.1.0 # version of the chart
+appVersion: v1.2.1 # version of TaskFlow it installs unless image.tag is set

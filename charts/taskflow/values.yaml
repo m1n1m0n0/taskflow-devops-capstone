@@ -1,0 +1,27 @@
+# Settings of the chart. The defaults give the same result as k8s/.
+# Change one with --set name=value, or several with -f my-values.yaml.
+
+image:
+  repository: ghcr.io/m1n1m0n0/taskflow
+  tag: "" # empty: appVersion in Chart.yaml
+
+service:
+  type: NodePort # LoadBalancer in a cloud, ClusterIP for inside the cluster only
+  nodePort: 30080 # used only with NodePort
+
+autoscaling:
+  minReplicas: 2
+  maxReplicas: 6
+  cpuPercent: 70
+
+resources:
+  requests: { cpu: 100m, memory: 128Mi }
+  limits: { cpu: 500m, memory: 256Mi }
+
+database:
+  existingSecret: taskflow-db # needs the key "password"
+  storage: 1Gi
+  storageClass: "" # empty: the cluster's default
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { cpu: 500m, memory: 256Mi }

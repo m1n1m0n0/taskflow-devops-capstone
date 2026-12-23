@@ -12,6 +12,7 @@ Kubernetes, Terraform and monitoring.
 | [Architecture](docs/architecture.md) | Diagrams, decisions, and what production would still need |
 | [Troubleshooting](docs/troubleshooting.md) | What to check when something fails, and how to roll back |
 | [Failure demos](docs/failure-demos.md) | Eight failures on demand, how each is detected and fixed |
+| [Evidence](docs/evidence.md) | Screenshots and links for each area of the assignment |
 | [Releases](https://github.com/m1n1m0n0/taskflow-devops-capstone/releases) | Published versions, each with its SBOM and scan report |
 
 ## Set up everything
@@ -324,6 +325,39 @@ command that copies the password to the clipboard.
 Once Argo CD is running, `deploy.ps1` refuses to run, because Argo CD would undo
 its changes. Use it on clusters without Argo CD.
 
+## Helm chart
+
+[`charts/taskflow`](charts/taskflow) packages TaskFlow so that someone else can
+install it with one command. My own environments do not use it: they need only
+small differences, which Kustomize handles without templates.
+
+It needs a Secret with the database password first. In PowerShell:
+
+```powershell
+.\scripts\new-db-password.ps1 -Namespace taskflow-helm
+helm install taskflow charts/taskflow -n taskflow-helm --set service.type=ClusterIP --wait
+helm test taskflow -n taskflow-helm
+```
+
+Upgrade, look at the history, go back and remove:
+
+```powershell
+helm upgrade taskflow charts/taskflow -n taskflow-helm --reuse-values --set autoscaling.maxReplicas=4
+helm history taskflow -n taskflow-helm
+helm rollback taskflow 1 -n taskflow-helm
+helm uninstall taskflow -n taskflow-helm
+```
+
+- **Settings** are in [`values.yaml`](charts/taskflow/values.yaml): version,
+  Service type, number of pods, resources and storage.
+- **One install per namespace**, because the object names are fixed.
+- **The password is not a setting.** Helm keeps every value in its release
+  history, so the chart only refers to a Secret.
+- **Uninstalling keeps the database disk.** Deleting the namespace removes it.
+- **CI keeps it correct:** the chart must give the same objects as
+  [`k8s`](k8s), pass the same policies, and install, upgrade and roll back on a
+  throwaway cluster.
+
 ## Four environments
 
 A release moves through four environments, one step at a time. AWS and Azure are
@@ -368,6 +402,26 @@ several machines or HTTPS. The [cluster definitions](clouds/main.tf) would be
 replaced by EKS and AKS; the rest would stay nearly the same.
 
 `environments.ps1 down` removes QA and both clusters with their data. Dev stays.
+
+### A real AWS environment
+
+[`aws`](aws/main.tf) creates a real EKS cluster for a short demo. Argo CD deploys
+the same `staging` folder to it, so it runs a release that already passed QA.
+It is not running now: see the [screenshots](docs/evidence.md#aws) of the demo.
+
+```powershell
+aws login --region us-east-2 --profile taskflow
+.\scripts\aws-environment.ps1 up      # about 15 minutes
+.\scripts\aws-environment.ps1 status
+.\scripts\aws-environment.ps1 down    # deletes everything and checks for leftovers
+```
+
+- **It costs money while it exists**, roughly 0.20 USD per hour: the cluster, two
+  small machines, a load balancer and public addresses.
+- **Only this computer can open it**, because TaskFlow has no login. The network
+  and the cluster API accept one address.
+- **`down` works in order:** Argo CD first, then the load balancer and disk that
+  Kubernetes created, then everything Terraform created.
 
 ## Monitoring
 
@@ -498,6 +552,8 @@ to. They are accepted for now, not hidden:
 - [x] Failure scenarios, documentation and Dependabot
 - [x] Extension – Rollback workflow and Conftest policies
 - [x] Extension – Dev, QA, staging and production, with simulated clouds
+- [x] Extension – Real AWS environment for short demos
+- [x] Extension – Helm chart
 
 ## Challenges and solutions
 
