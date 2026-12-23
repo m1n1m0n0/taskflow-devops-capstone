@@ -1,0 +1,34 @@
+# Runs only with "helm test": asks the app, through its Service, whether it can
+# reach the database.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: taskflow-test
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/hook: test
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+spec:
+  restartPolicy: Never
+  automountServiceAccountToken: false
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile:
+      type: RuntimeDefault
+  containers:
+    - name: health
+      image: {{ .Values.image.repository }}:{{ .Values.image.tag | default .Chart.AppVersion }}
+      command:
+        - python
+        - -c
+        - |
+          from urllib.request import urlopen
+          print(urlopen("http://taskflow-service/health/db", timeout=10).read().decode())
+      resources:
+        {{- toYaml .Values.resources | nindent 8 }}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]

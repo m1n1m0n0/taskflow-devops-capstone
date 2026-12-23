@@ -1,0 +1,7 @@
+TaskFlow {{ .Values.image.tag | default .Chart.AppVersion }} is installed in {{ .Release.Namespace }}.
+
+Test it:
+  helm test {{ .Release.Name }} -n {{ .Release.Namespace }}
+
+Open http://localhost:8080 after:
+  kubectl port-forward -n {{ .Release.Namespace }} service/taskflow-service 8080:80
