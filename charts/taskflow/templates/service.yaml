@@ -1,0 +1,18 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: taskflow-service
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: taskflow
+spec:
+  type: {{ .Values.service.type }}
+  selector:
+    app: taskflow
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+      {{- if eq .Values.service.type "NodePort" }}
+      nodePort: {{ .Values.service.nodePort }}
+      {{- end }}

@@ -1,0 +1,31 @@
+# The real AWS cluster, when it exists. It follows the same folder as the
+# simulated staging cluster, so it runs a release that already passed QA.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: taskflow-aws
+  namespace: argocd
+spec:
+  sourceRepos:
+    - https://github.com/m1n1m0n0/taskflow-devops-capstone.git
+  destinations:
+    - { name: aws-live, server: "*", namespace: taskflow }
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: taskflow-aws
+  namespace: argocd
+spec:
+  project: taskflow-aws
+  source:
+    repoURL: https://github.com/m1n1m0n0/taskflow-devops-capstone.git
+    targetRevision: environments
+    path: staging
+  destination:
+    name: aws-live
+    namespace: taskflow
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
