@@ -4,6 +4,7 @@
 <body>
     <h1>TaskFlow Management System</h1>
     <h2>My Tasks</h2>
+    <p>{{ tasks | selectattr('status', 'equalto', 'Completed') | list | length }} of {{ tasks | length }} tasks completed</p>
     <ul>
     {% for task in tasks %}
         <li>{{ task.title }} - {{ task.status }}</li>
