@@ -83,7 +83,7 @@ spec:
         envFrom:
         - configMapRef:
             name: taskflow-db
-        image: ghcr.io/m1n1m0n0/taskflow:v1.2.1@sha256:a357b9d45c3ad0e168d979c7861781c88ec3c2cfe3b242a4e7534e4b0d0e983a
+        image: ghcr.io/m1n1m0n0/taskflow:v1.2.2@sha256:58ecc08fd02c859b01bf45bcec6e8d9470e1f45371f73ded662e675399993437
         lifecycle:
           preStop:
             sleep:
