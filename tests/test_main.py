@@ -218,3 +218,15 @@ def test_metrics_still_answer_when_database_is_down(client, monkeypatch):
         assert metric(client, "taskflow_store_up") == 0
     finally:
         store.close()
+
+
+# --- feature/task-progress: progress line on the home page ---
+
+def test_home_shows_progress(client):
+    task_id = new_task(client, "Release v1.2.2")
+    tasks = client.get("/tasks").json
+    done = sum(task["status"] == "Completed" for task in tasks)
+    assert f"{done} of {len(tasks)} tasks completed" in client.get("/").text
+
+    client.put(f"/tasks/{task_id}", json={"status": "Completed"})
+    assert f"{done + 1} of {len(tasks)} tasks completed" in client.get("/").text
