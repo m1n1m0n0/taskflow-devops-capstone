@@ -2,18 +2,21 @@
 # Checkov covers general good practice; these are decisions made here.
 package main
 
-workloads := {"Deployment", "StatefulSet"}
+services := {"Deployment", "StatefulSet"}
 
-containers contains c if {
-	input.kind in workloads
-	some c in input.spec.template.spec.containers
-}
+workloads := services | {"CronJob"}
+
+pod := input.spec.template.spec if input.kind in services
+
+pod := input.spec.jobTemplate.spec.template.spec if input.kind == "CronJob"
+
+containers contains c if some c in pod.containers
 
 name := sprintf("%s/%s", [input.kind, input.metadata.name])
 
 deny contains msg if {
 	input.kind in workloads
-	not input.spec.template.spec.securityContext.runAsNonRoot
+	not pod.securityContext.runAsNonRoot
 	msg := sprintf("%s: must set runAsNonRoot, no container may run as root", [name])
 }
 
@@ -24,6 +27,7 @@ deny contains msg if {
 }
 
 deny contains msg if {
+	input.kind in services # a job takes no traffic
 	some c in containers
 	not c.readinessProbe
 	msg := sprintf("%s: container %s needs a readiness probe", [name, c.name])
