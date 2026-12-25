@@ -79,7 +79,8 @@ flowchart LR
 ## What it would still need for production
 
 - A login, and HTTPS in front of the app
-- Database backups and a second database instance, or a managed database
+- Database copies stored outside the cluster, and a second database instance, or
+  a managed database
 - A cluster with more than one machine, and a network plugin that enforces the
   network policies
 - An email or chat receiver for the alerts

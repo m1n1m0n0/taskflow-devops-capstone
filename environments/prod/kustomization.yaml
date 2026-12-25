@@ -15,6 +15,9 @@ patches:
   - target: { kind: StatefulSet, name: postgres }
     patch: |
       - { op: add, path: /spec/volumeClaimTemplates/0/spec/storageClassName, value: managed-csi }
+  - target: { kind: PersistentVolumeClaim, name: postgres-backups }
+    patch: |
+      - { op: add, path: /spec/storageClassName, value: managed-csi }
   - target: { kind: HorizontalPodAutoscaler, name: taskflow }
     patch: |
       - { op: replace, path: /spec/minReplicas, value: 3 }

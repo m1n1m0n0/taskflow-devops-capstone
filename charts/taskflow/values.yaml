@@ -25,3 +25,7 @@ database:
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { cpu: 500m, memory: 256Mi }
+
+backup:
+  schedule: "0 2 * * *" # every night at 02:00 UTC
+  storage: 1Gi
