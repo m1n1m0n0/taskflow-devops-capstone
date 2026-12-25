@@ -1,7 +1,7 @@
 # Questions and answers
 
 Short answers to the assignment's 15 questions, with where to see each one in
-this project.
+this project, and some follow-up questions.
 
 | Part | Questions |
 | --- | --- |
@@ -11,6 +11,7 @@ this project.
 | Kubernetes | [10](#10-what-is-the-difference-between-a-kubernetes-deployment-and-service), [11](#11-what-is-the-purpose-of-readiness-and-liveness-probes) |
 | Terraform | [12](#12-how-does-terraform-work), [13](#13-what-happens-when-you-execute-terraform-destroy) |
 | Operations | [14](#14-how-would-you-roll-back-a-failed-deployment), [15](#15-how-would-you-scale-this-application-for-10000-users) |
+| Situations | [Follow-up questions](#follow-up-questions) |
 
 ## Project and delivery
 
@@ -209,3 +210,64 @@ First, find out how many are active at the same time. Then:
    database, connection pooling, read replicas and a cache would help.
 4. **A load test** before launch, while watching Grafana. The project has a
    [small one](../scripts/load-test.ps1).
+
+## Follow-up questions
+
+Situations rather than definitions, answered for this project as it is now.
+
+### A new release is broken. What do you do first?
+
+Restore the service, then look for the cause. For production, run the promote
+workflow with the last good version and approve it. Confirm that the app is
+healthy, and only then debug the bad release in another environment.
+
+### What happens to the image on a pull request and on a version tag?
+
+Both build, test and scan an image and create its SBOM. On a pull request, the
+image is then thrown away. On a version tag, the release waits for approval, and
+then the exact image that was scanned is stored in GHCR. It is not rebuilt.
+
+### What happens if someone deletes a pod, or the Service?
+
+Both come back, for different reasons. Kubernetes replaces the pod, because the
+Deployment asks for a fixed number of them. Argo CD restores the Service,
+because it is in Git but no longer in the cluster.
+
+### What if a critical vulnerability has no fix yet?
+
+The pipeline passes, but lists it in the scan report attached to the release.
+Blocking would stop every release without making anything safer. The next step is
+to check whether the app uses the vulnerable part, reduce the exposure, and
+update as soon as there is a fix.
+
+### What happens if PostgreSQL goes down?
+
+Users see a 503 error. The app pods keep running and stay ready, because
+`/health` does not check the database. Restarting them would not fix it. The app
+works again when the database is back.
+
+### How do you know that nothing is left in AWS?
+
+By asking AWS, not Terraform, which knows only what is in its state file.
+`scripts/aws-environment.ps1 check` looks for clusters, machines, networks, load
+balancers, disks and roles that belong to this project.
+
+### What differs between environments that run the same image?
+
+The number of pods, the storage type, the way traffic comes in, and the data.
+QA, staging and production run the same digest, so what was tested is what runs
+in production. Testing in each one finds problems with everything around the
+image.
+
+### What is the biggest weakness, and what would you improve first?
+
+The single database with no backups. A bad release can be rolled back, but lost
+data cannot. In order:
+
+1. **Backups:** run `pg_dump` every night, store the copies outside the cluster,
+   and test the restore. Later, use a managed database.
+2. **Signed images:** sign with Cosign, and let the cluster accept only images
+   that this pipeline built.
+3. **A larger load test:** find out how many users the app can handle.
+4. **Canary releases:** send a new version to a few users first, and roll back
+   automatically if errors increase.
