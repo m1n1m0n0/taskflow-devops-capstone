@@ -27,7 +27,7 @@ if ($argo) { throw 'Argo CD deploys TaskFlow on this cluster. Release a new vers
 kubectl --context $Context -n taskflow get deployment taskflow --ignore-not-found -o name | Set-Variable existing
 
 & (Join-Path $PSScriptRoot 'new-db-password.ps1') -Context $Context
-Invoke-Kubectl apply -f "$k8s\postgres.yaml"
+Invoke-Kubectl apply -f "$k8s\backup.yaml" -f "$k8s\postgres.yaml"
 Invoke-Kubectl -n taskflow rollout status statefulset/postgres --timeout=120s
 
 $manifest = (Get-Content "$k8s\deployment.yaml" -Raw) -replace 'image: ghcr\.io/\S+/taskflow:\S+', "image: $image"

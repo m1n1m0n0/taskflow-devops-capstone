@@ -22,6 +22,18 @@ kubectl get application taskflow -n argocd
 | Task requests return 503 | `curl.exe http://localhost:30080/health/db` and `kubectl logs postgres-0 -n taskflow` | The database is down | `kubectl get pods -n taskflow`; the StatefulSet restarts it |
 | Autoscaler shows `<unknown>` | `kubectl top pods -n taskflow` | metrics-server is missing or has just started | Wait a minute, or run `install-monitoring.ps1` |
 
+## Restoring data
+
+A rollback changes the app, not the data. To put deleted tasks back:
+
+```powershell
+.\scripts\backup.ps1 list
+.\scripts\backup.ps1 restore -File latest
+```
+
+If no new copies appear, look at the last runs with
+`kubectl get cronjobs,jobs -n taskflow`.
+
 ## Rolling back
 
 **With Argo CD**, open

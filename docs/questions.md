@@ -261,13 +261,20 @@ image.
 
 ### What is the biggest weakness, and what would you improve first?
 
-The single database with no backups. A bad release can be rolled back, but lost
-data cannot. In order:
+The single database. It is copied every night, but the copies are in the same
+cluster, so losing the cluster would lose both. In order:
 
-1. **Backups:** run `pg_dump` every night, store the copies outside the cluster,
-   and test the restore. Later, use a managed database.
+1. **Copies outside the cluster,** for example in Amazon S3. Later, a managed
+   database.
 2. **Signed images:** sign with Cosign, and let the cluster accept only images
    that this pipeline built.
 3. **A larger load test:** find out how many users the app can handle.
 4. **Canary releases:** send a new version to a few users first, and roll back
    automatically if errors increase.
+
+### Someone deleted all the tasks. Can you get them back?
+
+Yes, up to the last copy. `scripts/backup.ps1 restore -File latest` puts it back
+in one transaction, after saving the current state. Tasks added since that copy
+are lost: normally at most one day of work. CI tests the restore on every pull
+request, because a backup that was never restored may not work.

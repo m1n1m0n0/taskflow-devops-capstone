@@ -100,11 +100,17 @@ spec:
               mountPath: /var/run/postgresql
             - name: tmp
               mountPath: /tmp
+            - name: backups # read-only: the database cannot change its own copies
+              mountPath: /backups
+              readOnly: true
       volumes:
         - name: run
           emptyDir: {}
         - name: tmp
           emptyDir: {}
+        - name: backups # see backup.yaml
+          persistentVolumeClaim:
+            claimName: postgres-backups
   volumeClaimTemplates:
     - metadata:
         name: data

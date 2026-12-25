@@ -1,0 +1,111 @@
+# Regular copies of the database, on a disk of its own. "helm uninstall" keeps
+# that disk.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: postgres-backups
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: postgres-backup
+  annotations:
+    # Going back to a release without backups must not delete the copies
+    argocd.argoproj.io/sync-options: Prune=false
+    argocd.argoproj.io/compare-options: IgnoreExtraneous
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with .Values.database.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.backup.storage }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: postgres-backup
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: postgres-backup
+  annotations:
+    checkov.io/skip1: CKV_K8S_15=The image is pinned by digest, so pulling again cannot change it
+    checkov.io/skip2: CKV_K8S_35=The PostgreSQL tools read PGPASSWORD from the environment
+    checkov.io/skip3: CKV_K8S_40=User 70 is the postgres account built into the official image
+spec:
+  schedule: {{ .Values.backup.schedule | quote }} # a run missed while the cluster was off starts later
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 600
+      template:
+        metadata:
+          labels:
+            app: postgres-backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 70 # the postgres user in the Alpine image
+            runAsGroup: 70
+            fsGroup: 70
+            seccompProfile:
+              type: RuntimeDefault
+          affinity:
+            podAffinity: # the disk can be used on one machine at a time
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - topologyKey: kubernetes.io/hostname
+                  labelSelector:
+                    matchLabels:
+                      app: postgres
+          containers:
+            - name: backup
+              image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+              command: ["sh", "-euc"]
+              args:
+                - |
+                  # A new pod may need a moment before the network policy lets it in
+                  for attempt in 1 2 3 4 5 6 7 8 9 10; do
+                    pg_isready -q -t 3 && break
+                    sleep 3
+                  done
+                  file="/backups/taskflow-$(date -u +%Y%m%d-%H%M%S).dump"
+                  # Unfinished copies keep another name, so they are never restored
+                  rm -f /backups/*.partial
+                  pg_dump --format=custom --file="$file.partial"
+                  pg_restore --list "$file.partial" > /dev/null
+                  mv "$file.partial" "$file"
+                  echo "Saved $file"
+                  # Keep the newest 7
+                  ls -1r /backups/taskflow-*.dump | tail -n +8 | xargs -r rm -v
+              envFrom:
+                - configMapRef:
+                    name: taskflow-db
+              env:
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: {{ .Values.database.existingSecret }}, key: password }
+              resources:
+                requests:
+                  cpu: "50m"
+                  memory: "64Mi"
+                limits:
+                  cpu: "500m"
+                  memory: "256Mi"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: backups
+                  mountPath: /backups
+          volumes:
+            - name: backups
+              persistentVolumeClaim:
+                claimName: postgres-backups

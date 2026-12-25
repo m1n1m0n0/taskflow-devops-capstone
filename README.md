@@ -199,8 +199,9 @@ The package on GHCR is public, so no `imagePullSecret` is needed.
 | [`deployment.yaml`](k8s/deployment.yaml) | The app: readiness and liveness probes on `/health`, CPU and memory limits, read-only filesystem, no capabilities |
 | [`hpa.yaml`](k8s/hpa.yaml) | Autoscaler: 2 to 6 replicas, based on CPU |
 | [`service.yaml`](k8s/service.yaml) | One stable address in front of the pods, open on `localhost:30080` |
-| [`networkpolicy.yaml`](k8s/networkpolicy.yaml) | Only the app may reach the database, and the app may reach only the database and DNS, where the network plugin enforces it |
+| [`networkpolicy.yaml`](k8s/networkpolicy.yaml) | Only the app and the backup may reach the database, and the app may reach only the database and DNS, where the network plugin enforces it |
 | [`postgres.yaml`](k8s/postgres.yaml) | The database: ConfigMap, Service, StatefulSet and volume |
+| [`backup.yaml`](k8s/backup.yaml) | A copy of the database every night, on a disk of its own |
 
 - **Updates without downtime.** `maxUnavailable: 0` keeps every old pod until
   its replacement is ready.
@@ -222,9 +223,10 @@ back to what the load needs, so a manual change does not last.
 `deploy.ps1` rolls back by itself when a new version does not become ready.
 
 [`scripts/k8s-verify.sh`](scripts/k8s-verify.sh) rehearses this on every pull
-request and every release. It deploys the image, scales to three, releases an
-image tag that does not exist, checks that the old pods still answer while the
-new one is in `ImagePullBackOff`, then rolls back.
+request and every release. It deploys the image, restores a deleted task from a
+backup, scales to three, releases an image tag that does not exist, checks that
+the old pods still answer while the new one is in `ImagePullBackOff`, then rolls
+back.
 
 ### Why releases are deployed in two steps
 
@@ -280,8 +282,35 @@ namespace could still reach the database port, so there the password is the
 only protection. The policy takes effect on clusters whose network plugin
 supports it, such as Calico or Cilium.
 
-This is one database pod with no backups or replication. A production system
-would need both, or a managed database.
+This is one database pod without replication. A production system would need a
+second one, or a managed database.
+
+### Backup and restore
+
+Every night at 02:00 UTC, a CronJob saves a copy of the database with `pg_dump`
+and keeps the newest 7. If the cluster was off, the copy is made when it is back.
+
+```powershell
+.\scripts\backup.ps1 list
+.\scripts\backup.ps1 run
+.\scripts\backup.ps1 restore -File latest
+```
+
+Add `-Environment qa`, `staging` or `prod` for another environment. A restore
+asks first, because it replaces every task.
+
+- **A restore can be undone.** It first makes a copy of the current tasks.
+- **It is all or nothing.** The restore is one transaction, so a damaged copy
+  changes nothing.
+- **The database cannot change its copies.** It sees their disk as read-only.
+- **A rollback should keep the copies,** also to a release that had no backups:
+  Argo CD is told never to remove their disk.
+- **It is tested.** On every pull request, CI makes a copy, deletes a task,
+  restores the copy and checks that the task is back.
+
+**The copies are in the same cluster as the database.** They help when data is
+deleted or damaged, not when the whole cluster is lost. A production system
+would also send them to storage elsewhere, such as Amazon S3.
 
 ## Argo CD
 
@@ -354,7 +383,8 @@ helm uninstall taskflow -n taskflow-helm
 - **One install per namespace**, because the object names are fixed.
 - **The password is not a setting.** Helm keeps every value in its release
   history, so the chart only refers to a Secret.
-- **Uninstalling keeps the database disk.** Deleting the namespace removes it.
+- **Uninstalling keeps the database disk and its backups.** Deleting the
+  namespace removes both.
 - **CI keeps it correct:** the chart must give the same objects as
   [`k8s`](k8s), pass the same policies, and install, upgrade and roll back on a
   throwaway cluster.
@@ -555,6 +585,7 @@ to. They are accepted for now, not hidden:
 - [x] Extension – Dev, QA, staging and production, with simulated clouds
 - [x] Extension – Real AWS environment for short demos
 - [x] Extension – Helm chart
+- [x] Extension – Database backup and restore
 
 ## Challenges and solutions
 
