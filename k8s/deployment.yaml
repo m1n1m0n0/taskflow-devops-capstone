@@ -37,7 +37,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: taskflow
-          image: ghcr.io/m1n1m0n0/taskflow:v1.2.2@sha256:58ecc08fd02c859b01bf45bcec6e8d9470e1f45371f73ded662e675399993437
+          image: ghcr.io/m1n1m0n0/taskflow:v1.3.0@sha256:b0fc02159bd9f39a472433406a2a67382279e9ca411aa3382b2abd5de7f085eb
           ports:
             - name: http
               containerPort: 5000
