@@ -13,6 +13,7 @@ Kubernetes, Terraform and monitoring.
 | [Troubleshooting](docs/troubleshooting.md) | What to check when something fails, and how to roll back |
 | [Failure demos](docs/failure-demos.md) | Eight failures on demand, how each is detected and fixed |
 | [Evidence](docs/evidence.md) | Screenshots and links for each area of the assignment |
+| [Questions and answers](docs/questions.md) | Short answers to the assignment's 15 questions |
 | [Releases](https://github.com/m1n1m0n0/taskflow-devops-capstone/releases) | Published versions, each with its SBOM and scan report |
 
 ## Set up everything
